@@ -269,7 +269,10 @@ process.stdin.on('end',()=>{ const args=process.argv.slice(2).join(' ');
   const out = await runClaudeCli('פגישה מחר', { ...cfg, claudePath: fake });
   const j = JSON.parse(out);
   assert.equal(j.reply, 'קיבלתי: פגישה מחר');
-  assert.match(j.args, /-p --output-format json --model sonnet --tools Read/);
+  assert.match(j.args, /-p --output-format json --model claude-opus-5-5 --tools Read/);
+  // a hand-edited model name can't inject into the (Windows) command line
+  const bad = JSON.parse(await runClaudeCli('x', { ...cfg, claudePath: fake, claudeModel: 'opus & calc.exe' }));
+  assert.match(bad.args, /--model sonnet --tools/);
   assert.ok(fs.existsSync(paths.work));
 });
 
@@ -322,6 +325,15 @@ test('prompt includes media instruction and send time', () => {
   assert.match(p, /\[sent 2026-11-22 09:00\] תראה/);
   assert.match(p, /\.\/media\/abc\.jpg/);
   assert.match(p, /"id":"x"/);
+  assert.doesNotMatch(p, /How the user wants you to talk/);
+});
+
+test('prompt includes how the user wants to be talked to', () => {
+  const p = buildMessagePrompt(
+    { cfg: { ...cfg, replyStyle: 'קצר ולעניין, עם הומור' }, now: new Date(), events: [], tasks: [], history: [] },
+    [{ text: 'שלום', when: '2026-11-22 09:00' }],
+  );
+  assert.match(p, /How the user wants you to talk to them[^\n]*\n[\s\S]*קצר ולעניין, עם הומור/);
 });
 
 // ---------------- watched chats / hourly scan ----------------

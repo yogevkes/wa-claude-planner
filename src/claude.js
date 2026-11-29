@@ -37,7 +37,8 @@ export function runClaudeCli(prompt, cfg, { log } = {}) {
   const args = [
     '-p',
     '--output-format', 'json',
-    '--model', cfg.claudeModel || 'sonnet',
+    // a model name edited by hand in config.json must not inject anything into the Windows command line
+    '--model', /^[A-Za-z0-9._[\]-]{1,80}$/.test(cfg.claudeModel || '') ? cfg.claudeModel : 'sonnet',
     '--tools', 'Read',            // only file reading (for images / PDFs we saved)
     '--allowedTools', 'Read',
     '--strict-mcp-config',        // don't load the user's other MCP servers

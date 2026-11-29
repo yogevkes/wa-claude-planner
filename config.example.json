@@ -13,7 +13,7 @@
   "defaultReminderMinutes": 30,
 
   "claudePath": "claude",
-  "claudeModel": "sonnet",
+  "claudeModel": "claude-opus-5-5",
   "claudeTimeoutSec": 360,
   "claudeConfigDir": "",
 
@@ -34,5 +34,6 @@
 
   "pairingPhone": "",
 
+  "replyStyle": "",
   "userContext": "כתוב כאן בכמה שורות דברים שיעזרו ל-Claude לתכנן: שעות עבודה, זמני נסיעה קבועים, הרגלים, מה חשוב לך שיזכיר לך וכו'."
 }

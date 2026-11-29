@@ -23,8 +23,11 @@ export const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'
 export const EDITABLE_KEYS = [
   'groupName', 'groupJid', 'watchChats', 'userContext', 'timezone', 'calendarId',
   'morningBrief', 'eveningBrief', 'scanCron', 'scanQuietHours', 'defaultReminderMinutes',
-  'claudeModel', 'scanDownloadMedia', 'onlyFromMe',
+  'claudeModel', 'replyStyle', 'scanDownloadMedia', 'onlyFromMe',
 ];
+
+/** Claude models offered on the settings page; any other valid model name can still be set in config.json */
+export const MODEL_RE = /^[A-Za-z0-9._[\]-]{1,80}$/;
 
 const MAX_QUEUED = 200;
 
@@ -271,6 +274,13 @@ export class Planner extends EventEmitter {
         .map((e) => (typeof e === 'string' ? e.trim() : { name: String(e?.name || '').trim(), ...(e.jid ? { jid: e.jid } : {}), ...(e.phone ? { phone: String(e.phone) } : {}) }))
         .filter((e) => (typeof e === 'string' ? e : e.name));
     }
+    // the model name ends up on the Claude command line: plain model names only
+    if ('claudeModel' in clean && !(typeof clean.claudeModel === 'string' && MODEL_RE.test(clean.claudeModel))) {
+      throw new Error('invalid model name');
+    }
+    for (const k of ['userContext', 'replyStyle']) {
+      if (k in clean && (typeof clean[k] !== 'string' || clean[k].length > 3000)) throw new Error(`${k} must be text of up to 3000 characters`);
+    }
     for (const k of ['morningBrief', 'eveningBrief', 'scanCron']) {
       if (clean[k] && !cron.validate(clean[k])) throw new Error(`"${clean[k]}" is not a valid schedule`);
     }
@@ -425,6 +435,7 @@ export class Planner extends EventEmitter {
       instance: INSTANCE,
       platform: process.platform,
       dataDir: path.dirname(paths.state),
+      configFile: paths.config,
       home: HOME,
       startedAt: this.startedAt.toISOString(),
       paused: this.paused,

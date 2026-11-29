@@ -171,6 +171,8 @@ test('API refuses other hosts, cross-site posts and bad input', async () => {
     assert.equal((await api('PUT', '/api/config', { claudePath: 'C:\\evil.exe' })).status, 400); // not editable
     assert.equal((await api('PUT', '/api/config', { morningBrief: 'every morning' })).status, 400);
     assert.equal((await api('PUT', '/api/config', { scanQuietHours: [25, 7] })).status, 400);
+    assert.equal((await api('PUT', '/api/config', { claudeModel: 'opus & calc.exe' })).status, 400);
+    assert.equal((await api('PUT', '/api/config', { claudeModel: 'claude-sonnet-5-5', replyStyle: 'קצר ולעניין' })).status, 200);
     const page = await fetch(`http://127.0.0.1:${port}/`);
     assert.equal(page.status, 200);
     assert.match(await page.text(), /WA-Claude Planner/);

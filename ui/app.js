@@ -367,6 +367,17 @@ function prefsForm({ onSaved } = {}) {
   }
   const ctx = h('textarea', { placeholder: 'למשל: עובד א׳-ה׳ 8:00-17:00 בחיפה, נסיעה של 40 דקות. אימון כושר בשני ורביעי בערב. חשוב לי שיזכיר לי ימי הולדת יום מראש.' });
   ctx.value = /^כתוב כאן/.test(c.userContext || '') ? '' : c.userContext || '';
+  const style = h('textarea', { placeholder: 'למשל: קצר ולעניין, בלי מילות נימוס מיותרות. אפשר הומור. מדבר אליי בגוף שני, בלשון זכר. בלי אימוג׳ים חוץ מסימון דחוף.' });
+  style.value = c.replyStyle || '';
+
+  const MODELS = [
+    ['claude-opus-5-5', 'Opus 5.5 (מומלץ)'],
+    ['claude-sonnet-5-5', 'Sonnet 5.5'],
+    ['claude-haiku-5-5', 'Haiku 5.5'],
+  ];
+  const curModel = c.claudeModel || 'sonnet';
+  const model = h('select', {}, ...MODELS.map(([v, t]) => h('option', { value: v, selected: v === curModel }, t)));
+  if (!MODELS.some(([v]) => v === curModel)) model.prepend(h('option', { value: curModel, selected: true }, `נוכחי: ${curModel}`));
 
   const form = h(
     'form',
@@ -379,7 +390,9 @@ function prefsForm({ onSaved } = {}) {
           scanCron: scan.value,
           scanQuietHours: [Number(quietFrom.value), Number(quietTo.value)],
           calendarId: cal.value,
+          claudeModel: model.value,
           userContext: ctx.value.trim(),
+          replyStyle: style.value.trim(),
         };
         const r = await act(() => api.put('/api/config', patch), 'ההעדפות נשמרו');
         if (r) onSaved?.();
@@ -391,9 +404,12 @@ function prefsForm({ onSaved } = {}) {
         h('div', { class: 'field' }, h('label', {}, 'בדיקת השיחות במעקב'), scan),
         h('div', { class: 'field' }, h('label', {}, 'שעות שקט (בלי בדיקות והתראות)'), h('div', { class: 'row' }, 'מ-', quietFrom, 'עד', quietTo)),
         h('div', { class: 'field' }, h('label', {}, 'יומן'), cal),
+        h('div', { class: 'field' }, h('label', {}, 'מודל של Claude'), model,
+          h('div', { class: 'hint' }, 'Opus 5.5 מבין הכי טוב הודעות חופשיות ומתכנן הכי טוב, אבל צורך יותר מהמכסה של המנוי. אם נתקעים במגבלות שימוש, עוברים ל-Sonnet 5.5.')),
       ),
     ),
     h('div', { class: 'field' }, h('label', {}, 'קצת עליך'), h('div', { class: 'hint' }, 'עוזר ל-Claude לתכנן טוב יותר: שעות עבודה, נסיעות קבועות, הרגלים, מה חשוב לך שיזכיר.'), ctx),
+    h('div', { class: 'field' }, h('label', {}, 'איך לדבר איתך'), h('div', { class: 'hint' }, 'הסגנון שבו Claude ינסח את התשובות והסיכומים: אורך, טון, הומור, פנייה, אימוג׳ים.'), style),
     h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'שמירה')),
   );
   return form;
@@ -733,6 +749,7 @@ function renderDashboard() {
         h('div', { class: 'card-head' }, h('h2', {}, 'מתקדם')),
         h('div', { class: 'info-list' },
           h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, 'גרסה'), h('span', { class: 'info-v' }, S.version)),
+          h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, 'קובץ הגדרות'), h('span', { class: 'info-v ltr' }, S.configFile || '')),
           h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, 'תיקיית נתונים'), h('span', { class: 'info-v ltr' }, S.dataDir)),
         ),
         S.platform === 'win32'
