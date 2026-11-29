@@ -9,8 +9,28 @@ param([ValidateSet('Startup', 'Logon')][string]$Mode = 'Startup', [string]$Insta
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 
+$script:logFile = $null
+function Write-Log([string]$Text) {
+  Write-Output $Text
+  if ($script:logFile) { try { Add-Content -LiteralPath $script:logFile -Value "[$(Get-Date -Format s)] $Text" -Encoding UTF8 } catch {} }
+}
+# Started in the background (settings page, elevated copy): an owner that stays on top keeps the
+# message from opening behind the browser
 function Show-Msg([string]$Text, [string]$Icon = 'Information') {
-  [void][System.Windows.Forms.MessageBox]::Show($Text, 'WA-Claude Planner', 'OK', $Icon, 'Button1', 'RightAlign, RtlReading')
+  Write-Log "message: $($Text -replace "`n", ' | ')"
+  $owner = New-Object System.Windows.Forms.Form
+  $owner.TopMost = $true
+  [void][System.Windows.Forms.MessageBox]::Show($owner, $Text, 'WA-Claude Planner', 'OK', $Icon, 'Button1', 'RightAlign, RtlReading')
+  $owner.Dispose()
+}
+# Clicking this on-top box gives the script the foreground, so the Windows permission prompt that
+# follows opens in front instead of as a blinking icon in the taskbar
+function Confirm-Admin([string]$Text) {
+  $owner = New-Object System.Windows.Forms.Form
+  $owner.TopMost = $true
+  $r = [System.Windows.Forms.MessageBox]::Show($owner, $Text, 'WA-Claude Planner', 'OKCancel', 'Question', 'Button1', 'RightAlign, RtlReading')
+  $owner.Dispose()
+  return ($r -eq 'OK')
 }
 
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -22,6 +42,10 @@ if (Test-Path (Join-Path $root 'install.json')) { $homeDir = Join-Path $env:LOCA
 if ($env:WA_CLAUDE_HOME) { $homeDir = $env:WA_CLAUDE_HOME }
 $instDir = if ($Instance -ieq 'default') { $homeDir } else { Join-Path $homeDir "instances\$Instance" }
 $dataDir = if ($env:WA_CLAUDE_DATA) { $env:WA_CLAUDE_DATA } else { Join-Path $instDir 'data' }
+$logDir = Join-Path $dataDir 'logs'
+if (Test-Path $logDir) { $script:logFile = Join-Path $logDir 'autostart.log' }
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+Write-Log "install-autostart: mode $Mode, instance $Instance, admin $isAdmin"
 
 $missing = @()
 if (-not (Test-Path (Join-Path $dataDir 'wa-auth\creds.json'))) { $missing += '• חיבור WhatsApp (סריקת קוד QR)' }
@@ -41,8 +65,9 @@ if ($missing.Count -gt 0) {
 }
 
 # ---- needs administrator rights ----
-$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) {
+  if (-not (Confirm-Admin "כדי שהבוט יעלה בעליית המחשב, Windows יבקש עכשיו אישור מנהל.`nלוחצים אישור, ואז ""כן"" בחלון של Windows.")) { Write-Log 'cancelled by the user'; exit }
+  Write-Log 'asking for administrator approval'
   try {
     Start-Process powershell -Verb RunAs -WindowStyle Hidden -ErrorAction Stop `
       -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Mode $Mode -Instance $Instance"
@@ -76,6 +101,7 @@ try {
   Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal `
     -Settings $settings -Description "WA-Claude Planner ($Instance)" -Force | Out-Null
   Start-ScheduledTask -TaskName $taskName
+  Write-Log "registered and started task '$taskName'"
 } catch {
   Show-Msg "התקנת ההפעלה האוטומטית נכשלה:`n$($_.Exception.Message)" 'Error'
   exit 1

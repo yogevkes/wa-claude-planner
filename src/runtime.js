@@ -4,7 +4,7 @@
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
 import cron from 'node-cron';
 import { paths, saveConfigPatch, INSTANCE, ROOT, HOME } from './config.js';
 import { State } from './state.js';
@@ -50,6 +50,7 @@ export class Planner extends EventEmitter {
     super();
     this.cfg = cfg;
     this.log = log;
+    this.bootTask = { installed: null, checkedAt: 0, requestedAt: 0, busy: false };
     this.deps = {
       WhatsApp,
       makeCalendar: (c) => new Calendar(getAuthorizedClient(), c),
@@ -377,17 +378,62 @@ export class Planner extends EventEmitter {
   }
 
   /**
-   * Register the Task Scheduler task that starts the app at boot, even when nobody signs in
-   * (survives Windows Update restarts). The script asks for admin approval itself (UAC).
+   * Register / remove the Task Scheduler task that starts the app at boot, even when nobody signs in
+   * (survives Windows Update restarts). The scripts ask for admin approval themselves (UAC) and
+   * report in message boxes; their output goes to logs\autostart.log.
    */
-  installBootTask() {
+  runAutostartScript(name, extraArgs = []) {
     if (process.platform !== 'win32') throw new Error('only available on Windows');
-    const script = path.join(ROOT, 'windows', 'install-autostart.ps1');
-    spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-Mode', 'Startup', '-Instance', INSTANCE], {
-      detached: true,
-      windowsHide: true, // the script reports back in message boxes
-      stdio: 'ignore',
-    }).unref();
+    // Started by the boot task itself (no signed-in desktop): a permission prompt can't be shown from here
+    if (!process.env.SESSIONNAME) {
+      throw new Error('הבוט רץ עכשיו ברקע בלי חלונות (ההפעלה בעליית המחשב), אז אי אפשר להציג ממנו חלון אישור. מפעילים את WA-Claude Planner מתפריט התחל ומנסים שוב.');
+    }
+    const fd = fs.openSync(path.join(paths.logs, 'autostart.log'), 'a');
+    try {
+      fs.writeSync(fd, `\n[${new Date().toISOString()}] ${name} requested from the settings page\n`);
+      const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'windows', name), '-Instance', INSTANCE, ...extraArgs], {
+        detached: true,
+        windowsHide: true,
+        stdio: ['ignore', fd, fd],
+      });
+      child.on('error', (e) => this.log.error({ err: e }, `${name} could not start`));
+      child.unref();
+    } finally {
+      fs.closeSync(fd);
+    }
+    this.bootTask.requestedAt = Date.now();
+    this.log.info(`${name}: waiting for the administrator approval`);
+  }
+
+  installBootTask() {
+    this.runAutostartScript('install-autostart.ps1', ['-Mode', 'Startup']);
+  }
+
+  removeBootTask() {
+    this.runAutostartScript('uninstall-autostart.ps1', ['-KeepRunning']);
+  }
+
+  bootTaskName() {
+    return INSTANCE.toLowerCase() === 'default' ? 'WA-Claude-Planner' : `WA-Claude-Planner-${INSTANCE}`;
+  }
+
+  /** Is the autostart task registered? Checked in the background (reading it needs no admin rights) */
+  refreshBootTask() {
+    const b = this.bootTask;
+    if (process.platform !== 'win32' || b.busy) return;
+    const pending = Date.now() - b.requestedAt < 3 * 60000;
+    if (Date.now() - b.checkedAt < (pending ? 3000 : 60000)) return;
+    b.busy = true;
+    execFile('schtasks.exe', ['/query', '/tn', this.bootTaskName()], { windowsHide: true, timeout: 15000 }, (err) => {
+      b.busy = false;
+      b.checkedAt = Date.now();
+      const installed = !err;
+      if (installed !== b.installed) {
+        if (b.installed !== null) b.requestedAt = 0; // the approval went through (installed or removed)
+        b.installed = installed;
+        this.emit('change', { bootTask: installed });
+      }
+    });
   }
 
   // ---------------- import an older installation ----------------
@@ -421,6 +467,12 @@ export class Planner extends EventEmitter {
   }
 
   // ---------------- status for the UI / tray ----------------
+  bootTaskStatus() {
+    this.refreshBootTask();
+    const b = this.bootTask;
+    return { installed: b.installed, pending: Date.now() - b.requestedAt < 3 * 60000 };
+  }
+
   status() {
     const wa = this.wa || {};
     const groupJid = wa.groupJid || '';
@@ -436,6 +488,7 @@ export class Planner extends EventEmitter {
       platform: process.platform,
       dataDir: path.dirname(paths.state),
       configFile: paths.config,
+      bootTask: this.bootTaskStatus(),
       home: HOME,
       startedAt: this.startedAt.toISOString(),
       paused: this.paused,

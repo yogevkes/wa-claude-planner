@@ -139,7 +139,7 @@ const view = { mode: null, step: Number(store.get('wizardStep')) || 0 };
 let stepSig = '';
 let dashSig = '';
 const dashSignature = () =>
-  [S.whatsapp.status, S.whatsapp.me?.name, S.google.state, S.claude.state, S.claude.busy, S.paused, S.queued, S.setupComplete, S.group.jid].join('|');
+  [S.whatsapp.status, S.whatsapp.me?.name, S.google.state, S.claude.state, S.claude.busy, S.paused, S.queued, S.setupComplete, S.group.jid, S.bootTask?.installed, S.bootTask?.pending].join('|');
 
 const STATE_TEXT = {
   whatsapp: { open: 'מחובר', qr: 'ממתין לסריקה', connecting: 'מתחבר…', closed: 'מתחבר מחדש…', logged_out: 'נותק' },
@@ -752,11 +752,7 @@ function renderDashboard() {
           h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, 'קובץ הגדרות'), h('span', { class: 'info-v ltr' }, S.configFile || '')),
           h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, 'תיקיית נתונים'), h('span', { class: 'info-v ltr' }, S.dataDir)),
         ),
-        S.platform === 'win32'
-          ? h('div', { class: 'advanced-extra' },
-              h('p', { class: 'small muted' }, 'מחשב שאמור לעבוד תמיד? אפשר להפעיל את הבוט כבר בעליית Windows, גם בלי שמישהו נכנס למשתמש (למשל אחרי עדכון Windows). נדרש אישור מנהל.'),
-              h('button', { class: 'btn secondary', type: 'button', onclick: () => act(() => api.post('/api/autostart/boot'), 'אשר את חלון ההרשאות של Windows') }, 'הפעלה גם בלי כניסה ל-Windows'))
-          : null,
+        S.platform === 'win32' ? bootTaskBox() : null,
         h('div', { class: 'row advanced-extra' },
           h('button', { class: 'btn secondary btn-sm', type: 'button', onclick: () => { view.mode = 'wizard'; go(0); } }, 'אשף ההגדרה'),
           h('button', { class: 'btn secondary btn-sm', type: 'button', onclick: () => confirm('להפעיל מחדש את הבוט?') && restart('/api/restart') }, 'הפעלה מחדש'),
@@ -764,6 +760,24 @@ function renderDashboard() {
       ),
     ),
   );
+}
+
+// "start even without signing in to Windows" (Task Scheduler task that runs at boot)
+function bootTaskBox() {
+  const b = S.bootTask || {};
+  const waitHint = b.pending
+    ? h('p', { class: 'small' }, '⏳ ממתין לאישור מנהל. לא קפץ חלון? לוחצים על סמל המגן המהבהב בשורת המשימות. הפרטים נרשמים ב-autostart.log בתיקיית הלוגים.')
+    : null;
+  if (b.installed) {
+    return h('div', { class: 'advanced-extra' },
+      statusBox('ok', '✅', 'הבוט עולה בעליית המחשב', h('p', { class: 'small' }, 'גם בלי שמישהו נכנס ל-Windows.')),
+      h('button', { class: 'btn ghost btn-sm', type: 'button', onclick: () => confirm('לבטל את ההפעלה בעליית המחשב? (הבוט ממשיך לרוץ עכשיו)') && act(() => api.post('/api/autostart/boot/remove'), 'אשר את חלון ההרשאות של Windows') }, 'ביטול ההפעלה בעליית המחשב'),
+      waitHint);
+  }
+  return h('div', { class: 'advanced-extra' },
+    h('p', { class: 'small muted' }, 'מחשב שאמור לעבוד תמיד? אפשר להפעיל את הבוט כבר בעליית Windows, גם בלי שמישהו נכנס למשתמש (למשל אחרי עדכון Windows). נדרש אישור מנהל.'),
+    h('button', { class: 'btn secondary', type: 'button', onclick: () => act(() => api.post('/api/autostart/boot'), 'נשלחה בקשת אישור. אם לא רואים חלון, לוחצים על סמל המגן המהבהב בשורת המשימות') }, 'הפעלה גם בלי כניסה ל-Windows'),
+    waitHint);
 }
 
 async function loadLogs(ul) {
