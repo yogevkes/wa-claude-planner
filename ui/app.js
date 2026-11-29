@@ -479,8 +479,9 @@ const STEPS = [
           const text = await f.text();
           act(() => api.post('/api/google/client', { client: text }), 'פרטי החיבור נשמרו. עכשיו אפשר לחבר את היומן');
         });
-        box = statusBox('warn', '🧩', 'בהתקנה הזו אין חיבור מוכן ל-Google',
-          h('p', { class: 'small' }, 'צריך קובץ OAuth client מסוג Desktop app מ-Google Cloud Console (ההוראות ב-README, בסעיף "חיבור Google Calendar"). מעלים אותו כאן:'),
+        box = statusBox('warn', '🧩', 'צריך קובץ חיבור ל-Google',
+          h('p', { class: 'small' }, 'קיבלת קובץ חיבור (JSON) ממי ששלח לך את התוכנה, למשל ב-WhatsApp? שומרים אותו במחשב ובוחרים אותו כאן.'),
+          h('p', { class: 'small muted' }, 'אין לך קובץ כזה? יוצרים OAuth client מסוג Desktop app ב-Google Cloud Console (ההוראות ב-README, בסעיף "חיבור Google Calendar").'),
           file);
       } else {
         box = h('div', {},
