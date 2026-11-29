@@ -332,12 +332,17 @@ export class Planner extends EventEmitter {
     return this.claude;
   }
 
-  /** Install Claude Code with the official installer (Windows, per user, no admin) */
+  /**
+   * Install Claude Code with the official installer (Windows, per user, no admin).
+   * windows\install-claude.ps1 saves the installer to a file and runs it, instead of
+   * piping the download into Invoke-Expression, which antivirus heuristics flag.
+   */
   installClaude() {
     if (process.platform !== 'win32') throw new Error('automatic install is only available on Windows');
     if (this.claude.installing) return;
     this.claude = { ...this.claude, installing: true, installLog: '' };
-    const p = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm https://claude.ai/install.ps1 | iex'], { windowsHide: true });
+    const script = path.join(ROOT, 'windows', 'install-claude.ps1');
+    const p = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script], { windowsHide: true });
     const add = (d) => {
       this.claude.installLog = (this.claude.installLog + d.toString()).slice(-4000);
     };

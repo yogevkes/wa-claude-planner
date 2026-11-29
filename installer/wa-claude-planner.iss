@@ -56,15 +56,17 @@ Type: filesandordirs; Name: "{app}\node_modules"
 Source: "..\dist\app\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{userprograms}\{#AppName}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\windows\start-app.vbs"" -Open"; WorkingDir: "{app}"; IconFilename: "{app}\assets\icon.ico"
+; PowerShell runs hidden (the shortcut starts minimized so no window flashes) - no VBS launchers,
+; which antivirus heuristics flag
+Name: "{userprograms}\{#AppName}"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File ""{app}\windows\tray.ps1"" -Open"; WorkingDir: "{app}"; IconFilename: "{app}\assets\icon.ico"; Flags: runminimized
 ; full stop that also survives a restart (start again with the entry above)
-Name: "{userprograms}\{cm:StopApp}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\windows\stop-app.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\assets\icon.ico"
-Name: "{userstartup}\{#AppName}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\windows\start-app.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\assets\icon.ico"; Tasks: autostart
+Name: "{userprograms}\{cm:StopApp}"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File ""{app}\windows\stop-all.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\assets\icon.ico"; Flags: runminimized
+Name: "{userstartup}\{#AppName}"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File ""{app}\windows\tray.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\assets\icon.ico"; Flags: runminimized; Tasks: autostart
 
 [Run]
-Filename: "{sys}\wscript.exe"; Parameters: """{app}\windows\start-app.vbs"" -Open"; Description: "{cm:LaunchApp}"; Flags: postinstall nowait skipifsilent
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File ""{app}\windows\tray.ps1"" -Open"; Description: "{cm:LaunchApp}"; Flags: postinstall nowait skipifsilent runhidden
 ; silent upgrade (/SILENT): start it again quietly
-Filename: "{sys}\wscript.exe"; Parameters: """{app}\windows\start-app.vbs"""; Flags: nowait; Check: WizardSilent
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File ""{app}\windows\tray.ps1"""; Flags: nowait runhidden; Check: WizardSilent
 
 [UninstallDelete]
 Type: files; Name: "{app}\stopped.flag"

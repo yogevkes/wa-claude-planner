@@ -20,7 +20,7 @@ $procs |
   ForEach-Object {
     $cl = $_.CommandLine
     if ($cl -match '--instance\s+"?([A-Za-z0-9_-]+)') { $inst = $Matches[1] }
-    elseif ($cl -match 'run-forever\.cmd"?\s+"?([A-Za-z0-9_-]+)') { $inst = $Matches[1] }
+    elseif ($cl -match 'run-forever\.cmd["'']?\s+["'']?([A-Za-z0-9_-]+)') { $inst = $Matches[1] }
     else { $inst = 'default' }
     if ($All -or $inst -ieq $Instance) {
       Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
