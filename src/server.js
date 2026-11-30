@@ -6,6 +6,7 @@ import http from 'node:http';
 import path from 'node:path';
 import QRCode from 'qrcode';
 import { ROOT, paths } from './config.js';
+import { makeShortcuts } from './shortcuts.js';
 
 const UI_DIR = path.join(ROOT, 'ui');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.png': 'image/png' };
@@ -104,6 +105,8 @@ export function createServer(planner, { port = 3777, exit = (code) => process.ex
       planner.removeBootTask();
       return { ok: true };
     },
+    // Desktop + Start-menu shortcut to this page, for a copy without the tray icon
+    'POST /api/shortcuts': () => makeShortcuts(),
     'GET /api/users': async () => ({ users: await planner.listUsers() }),
     'POST /api/users': async (b) => planner.addUser(b.name),
     'POST /api/users/open': async (b) => planner.openUser(b.name),
