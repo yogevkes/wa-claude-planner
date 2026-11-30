@@ -114,6 +114,8 @@ export function createServer(planner, { port = 3777, exit = (code) => process.ex
       later(() => exit(0));
       return r;
     },
+    // another computer / folder runs the bot: run it here instead (the other one stops)
+    'POST /api/owner/take-over': async () => planner.takeOver(),
     'POST /api/test-message': async () => {
       await planner.sendTest();
       return { ok: true };

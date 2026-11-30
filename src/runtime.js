@@ -18,6 +18,7 @@ import { Inbox } from './inbox.js';
 import { makeWatchMatcher } from './names.js';
 import { localHour } from './time.js';
 import { startGoogleAuth } from './googleAuth.js';
+import { placeIdentity, phoneOf, OwnerLease, Ownership, takeoverMessage } from './owner.js';
 
 export const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
@@ -69,7 +70,7 @@ export class Planner extends EventEmitter {
       startGoogleAuth,
       ...deps,
     };
-    this.state = new State(paths.state);
+    this.state = deps.state || new State(paths.state);
     if (!this.state.d.lastSeenTs) {
       // First run: don't process old history, only what's written from now on
       this.state.d.lastSeenTs = Math.floor(Date.now() / 1000);
@@ -84,6 +85,15 @@ export class Planner extends EventEmitter {
     this.claude = { state: 'unknown', error: null, checkedAt: null, busy: false };
     this.googleFlow = null;
     this.startedAt = new Date();
+    // Only one place (computer + folder) runs the bot for a WhatsApp account: see src/owner.js
+    this.me = deps.place || placeIdentity({ dataDir: path.dirname(paths.state), folder: HOME });
+    this.owner = new Ownership({
+      me: this.me,
+      state: this.state,
+      log,
+      onRetire: (by) => this.onRetired(by),
+      onClaim: (previous, wasRetired) => this.onClaimed(previous, wasRetired),
+    });
   }
 
   get paused() {
@@ -98,18 +108,28 @@ export class Planner extends EventEmitter {
       log: this.log,
       inbox: this.inbox,
       onMessage: (m) => this.onWhatsAppMessage(m),
-      onStatus: (s) => this.emit('change', { whatsapp: s }),
+      onStatus: (s) => {
+        if (s === 'open') this.syncOwner();
+        this.emit('change', { whatsapp: s });
+      },
       onLoggedOut: () => this.wa.relink().catch((e) => this.log.error({ err: e }, 'relink failed')),
+      onReplaced: () => this.owner.check({ force: true }),
     });
-    await this.wa.connect();
+    const by = this.owner.retired;
+    // retired here earlier: don't connect to WhatsApp (that would kick the place that runs the bot now)
+    if (by) this.log.warn(by, 'the bot runs on another computer or folder - staying off here until it is moved back');
+    else await this.wa.connect();
     await this.initCalendar();
     this.schedule();
+    // notice soon when another place takes over, even with no messages coming in
+    this.ownerTimer = setInterval(() => this.owner.check(), Math.max(1, Number(this.cfg.ownerCheckMin) || 2) * 60000);
+    this.ownerTimer.unref?.();
     this.checkClaude().catch(() => {});
 
     // After startup, give WhatsApp a few minutes to deliver what arrived while the PC was off, then scan
     this.wa
       .waitOpen(10 * 60000)
-      .then(() => setTimeout(() => this.hasWatchChats() && this.run((p) => p.scan()), 3 * 60000))
+      .then(() => setTimeout(() => this.hasWatchChats() && this.run((p) => p.scan()), 3 * 60000).unref?.())
       .catch(() => {});
     // Computer was off/asleep at brief time? send the morning brief late (until lateMorningBriefUntilHour)
     this.wa
@@ -118,7 +138,7 @@ export class Planner extends EventEmitter {
         const morningHour = Number(String(this.cfg.morningBrief || '').split(/\s+/)[1]);
         const h = localHour(new Date(), this.cfg.timezone);
         if (Number.isFinite(morningHour) && h >= morningHour && h < (this.cfg.lateMorningBriefUntilHour ?? 12)) {
-          setTimeout(() => this.run((p) => p.brief('morning')), 30000);
+          setTimeout(() => this.run((p) => p.brief('morning')), 30000).unref?.();
         }
       })
       .catch(() => {});
@@ -139,6 +159,8 @@ export class Planner extends EventEmitter {
       await calendar.listWindow(0, 1); // fail fast if auth is broken
       this.calendar = calendar;
       this.google = { state: 'ok', error: null };
+      this.googleRetry = 0;
+      await this.syncOwner(); // before anything is answered: is this the place that runs the bot?
       this.makeProcessor();
     } catch (e) {
       this.calendar = null;
@@ -152,9 +174,60 @@ export class Planner extends EventEmitter {
         this.googleTimer = setTimeout(() => this.initCalendar(), this.googleRetry * 1000);
       }
     }
-    if (this.google.state === 'ok') this.googleRetry = 0;
     this.emit('change', { google: this.google.state });
     return this.google;
+  }
+
+  // ---------------- one place runs the bot ----------------
+  /** Once Google is connected and the WhatsApp number is known: find out whether this place runs the bot */
+  syncOwner() {
+    // WhatsApp connecting and Google connecting can both trigger this at once: one check at a time
+    this.ownerSync ||= this.doSyncOwner().finally(() => (this.ownerSync = null));
+    return this.ownerSync;
+  }
+
+  async doSyncOwner() {
+    if (!this.calendar?.api?.events) return;
+    const phone = phoneOf(this.wa?.me?.id) || this.state.d.ownerPhone || '';
+    if (!phone || this.owner.lease?.phone === phone) return;
+    if (this.state.d.ownerPhone !== phone) {
+      this.state.d.ownerPhone = phone;
+      this.state.save();
+    }
+    try {
+      await this.owner.sync(new OwnerLease({ api: this.calendar.api, phone, me: this.me }));
+    } catch (e) {
+      this.log.warn({ err: e }, 'could not check which computer runs the bot');
+    }
+    this.emit('change', { owner: this.owner.retired ? 'retired' : 'active' });
+  }
+
+  /** Another place runs the bot now: stop answering here (the WhatsApp link itself stays valid) */
+  onRetired(by) {
+    this.queue.length = 0;
+    this.wa?.close?.();
+    this.emit('change', { owner: 'retired', by });
+  }
+
+  /** This place runs the bot (again): reconnect if it was retired, and say so in the group */
+  async onClaimed(previous, wasRetired) {
+    if (wasRetired && this.wa && !this.wa.open && !this.stopped) {
+      this.wa.connect().catch((e) => this.log.error({ err: e }, 'WhatsApp connect failed'));
+    }
+    const text = takeoverMessage(previous, this.me);
+    if (text && this.wa) {
+      this.wa
+        .waitOpen(10 * 60000)
+        .then(() => this.wa.send(text))
+        .catch((e) => this.log.warn({ err: e }, 'could not announce the move'));
+    }
+    this.emit('change', { owner: 'active' });
+  }
+
+  /** Settings page > "run the bot here": this place takes over from the other one */
+  async takeOver() {
+    await this.owner.takeOver();
+    return this.status();
   }
 
   /** Begin the browser consent flow; returns the URL to open */
@@ -200,6 +273,8 @@ export class Planner extends EventEmitter {
       calendar: this.calendar,
       log: this.log,
       inbox: this.inbox,
+      guard: () => this.owner.check(),
+      place: this.me,
       send: (text) => this.wa.send(text),
       ask: (prompt) => askClaude(prompt, this.cfg, (p, c, o) => this.trackedClaude(p, c, o), this.log),
     });
@@ -226,6 +301,7 @@ export class Planner extends EventEmitter {
   }
 
   onWhatsAppMessage(m) {
+    if (this.owner.retired) return; // another place answers
     if (!this.processor || this.paused) {
       this.queue.push(m);
       if (this.queue.length > MAX_QUEUED) this.queue.shift();
@@ -236,13 +312,13 @@ export class Planner extends EventEmitter {
   }
 
   drainQueue() {
-    if (!this.processor || this.paused) return;
+    if (!this.processor || this.paused || this.owner.retired) return;
     for (const m of this.queue.splice(0)) this.processor.enqueue(m);
   }
 
   /** Run a processor job unless paused / not ready */
   run(job) {
-    if (!this.processor || this.paused) return undefined;
+    if (!this.processor || this.paused || this.owner.retired) return undefined;
     return this.processor.run(() => job(this.processor));
   }
 
@@ -664,7 +740,10 @@ export class Planner extends EventEmitter {
     const google = { ...this.google, hasClient: Boolean(googleClientFile()), ownClient: fs.existsSync(paths.googleCreds) };
     const claude = { state: this.claude.state, error: this.claude.error, checkedAt: this.claude.checkedAt, busy: this.claude.busy, installing: Boolean(this.claude.installing), installLog: this.claude.installLog };
     // "linked" survives the short reconnects WhatsApp does every now and then
-    const whatsapp = { status: wa.status || 'connecting', me: wa.me || null, linked: Boolean(wa.everOpened) && !['qr', 'logged_out'].includes(wa.status) };
+    const retiredBy = this.owner.retired;
+    const whatsapp = retiredBy
+      ? { status: 'retired', me: wa.me || null, linked: true }
+      : { status: wa.status || 'connecting', me: wa.me || null, linked: Boolean(wa.everOpened) && !['qr', 'logged_out'].includes(wa.status) };
     const group = { jid: groupJid, name: (groupJid && wa.subjects?.[groupJid]) || this.cfg.groupName || '' };
     const c = this.cfg;
     return {
@@ -678,6 +757,8 @@ export class Planner extends EventEmitter {
       startedAt: this.startedAt.toISOString(),
       paused: this.paused,
       queued: this.queue.length,
+      // which computer + folder this is, and who runs the bot instead if it's not this one
+      owner: { host: this.me.host, folder: this.me.folder, tracked: Boolean(this.owner.lease), retired: retiredBy },
       whatsapp,
       group,
       google,
@@ -694,6 +775,7 @@ export class Planner extends EventEmitter {
 
   async stop() {
     this.stopped = true;
+    clearInterval(this.ownerTimer);
     for (const t of this.crons.splice(0)) t.stop();
     clearTimeout(this.googleTimer);
     clearTimeout(this.claudeTimer);

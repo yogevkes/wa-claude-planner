@@ -226,6 +226,16 @@ namespace WaClaudePlanner
             Dictionary<string, object> st = App.Api(port, "GET", "/api/status", null, 3000);
             status = st;
             if (st == null) { SetTip(title + " - לא פעיל"); return; }
+            // another computer / folder runs the bot for this WhatsApp account: this copy is off on purpose
+            object owner, by;
+            Dictionary<string, object> o = st.TryGetValue("owner", out owner) ? owner as Dictionary<string, object> : null;
+            if (o != null && o.TryGetValue("retired", out by) && by != null)
+            {
+                SetTip(title + " - פועל במחשב אחר");
+                wasComplete = false;
+                badTicks = 0;
+                return;
+            }
             bool complete = App.GetBool(st, "setupComplete");
             string text = !complete ? "צריך להשלים הגדרה" : App.GetBool(st, "paused") ? "מושהה" : "פעיל";
             SetTip(title + " - " + text);
