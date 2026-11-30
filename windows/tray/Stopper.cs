@@ -1,12 +1,12 @@
 ﻿// Stopping the bot: one person (--stop, used by the settings page and the installer) or everything
-// with "full stop" (--stop-all), which also keeps it off after a restart of the computer.
+// with "full stop" (--stop-all), which also keeps it off after a restart of the computer. Full stop
+// asks the bots to shut down normally; it closes processes only if one doesn't answer.
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Management;
-using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -24,8 +24,6 @@ namespace WaClaudePlanner
         }
 
         enum Kind { None, Tray, Runner, Bot }
-
-        static bool needAdmin;
 
         static List<Proc> Processes()
         {
@@ -62,7 +60,7 @@ namespace WaClaudePlanner
             }
             // trays of older versions
             if (Regex.IsMatch(cl, @"tray\.ps1", RegexOptions.IgnoreCase)) return Kind.Tray;
-            if (Regex.IsMatch(cl, @"run-forever\.cmd", RegexOptions.IgnoreCase)) return Kind.Runner;
+            if (Regex.IsMatch(cl, @"run-forever\.cmd|src\\supervisor\.js", RegexOptions.IgnoreCase)) return Kind.Runner;
             if (Regex.IsMatch(cl, @"src\\index\.js", RegexOptions.IgnoreCase)) return Kind.Bot;
             return Kind.None;
         }
@@ -87,11 +85,11 @@ namespace WaClaudePlanner
                 }
             }
             catch (ArgumentException) { }                 // already gone
-            catch (Win32Exception) { needAdmin = true; }  // access denied (e.g. started by the boot task)
+            catch (Win32Exception) { }                    // access denied (e.g. started by the boot task)
             catch (InvalidOperationException) { }
         }
 
-        /// <summary>Stops one person's bot (or everyone's): the tray first (it restarts the bot), then the restart loop, then node</summary>
+        /// <summary>Stops one person's bot (or everyone's): the tray first (it restarts the bot), then the restart loop / supervisor, then node</summary>
         public static int Stop(string instance, bool all, bool includeTray)
         {
             List<Proc> procs = Processes();
@@ -155,85 +153,62 @@ namespace WaClaudePlanner
             }
         }
 
-        /// <summary>A bot whose command line can't be read without admin still shows up on the settings port</summary>
-        static List<int> PortOwners()
+        /// <summary>Settings ports of everyone on this PC: the main user + the people added on the settings page</summary>
+        static List<int> AllPorts()
         {
-            List<int> pids = new List<int>();
-            string netstat = Path.Combine(Environment.SystemDirectory, "NETSTAT.EXE");
-            foreach (string line in Capture(netstat, "-ano -p TCP").Split('\n'))
+            List<int> ports = new List<int>();
+            ports.Add(App.DefaultPort);
+            List<string> configs = new List<string>();
+            configs.Add(Path.Combine(App.Home, "config.json"));
+            string dir = Path.Combine(App.Home, "instances");
+            if (Directory.Exists(dir))
+                foreach (string d in Directory.GetDirectories(dir)) configs.Add(Path.Combine(d, "config.json"));
+            foreach (string file in configs)
             {
-                string[] f = line.Split(new char[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-                // TCP  127.0.0.1:3777  0.0.0.0:0  LISTENING  1234   (the state word may be translated)
-                if (f.Length < 5 || !f[1].EndsWith(":" + App.DefaultPort) || f[2] != "0.0.0.0:0") continue;
-                int pid;
-                if (!int.TryParse(f[f.Length - 1], out pid)) continue;
-                try
-                {
-                    using (Process p = Process.GetProcessById(pid))
-                        if (string.Equals(p.ProcessName, "node", StringComparison.OrdinalIgnoreCase)) pids.Add(pid);
-                }
-                catch (Exception) { }
+                Dictionary<string, object> c = App.ReadJsonFile(file);
+                object v;
+                int p;
+                if (c != null && c.TryGetValue("uiPort", out v) && v != null && int.TryParse(v.ToString(), out p) && p > 0 && !ports.Contains(p)) ports.Add(p);
             }
-            return pids;
+            return ports;
         }
 
-        static int Leftovers()
+        static bool AnyUp(List<int> ports)
         {
-            int n = 0;
-            foreach (Proc p in Processes()) if (KindOf(p) != Kind.None) n++;
-            return n + PortOwners().Count;
-        }
-
-        static bool IsAdmin()
-        {
-            try { return new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator); }
-            catch (Exception) { return false; }
+            foreach (int p in ports) if (App.Api(p, "GET", "/api/status", null, 1500) != null) return true;
+            return false;
         }
 
         /// <summary>Full stop: every person, and it stays stopped after a restart of the computer</summary>
-        public static int FullStop(bool elevated)
+        public static int FullStop()
         {
-            needAdmin = false;
-            // 1. remember the choice first, so nothing that restarts in the meantime (or after a reboot) comes back
+            // 1. remember the choice first: the supervisors, restart loops and tray icons see stopped.flag and end
             try { File.WriteAllText(App.StopFlag, "stopped " + DateTime.Now.ToString("s"), Encoding.ASCII); }
-            catch (Exception) { needAdmin = true; }
-            // 2. the autostart tasks, 3. trays, restart loops and bots
+            catch (Exception) { }
+            // 2. the "start even without signing in" tasks
             EndTasks();
-            Stop("default", true, true);
-            foreach (int pid in PortOwners()) Kill(pid);
-
-            Thread.Sleep(2000);
-            int left = Leftovers();
-
-            if ((left > 0 || needAdmin) && !elevated && !IsAdmin())
+            // 3. ask every bot to shut down normally
+            List<int> ports = AllPorts();
+            foreach (int p in ports) App.Api(p, "POST", "/api/shutdown", "{}", 8000);
+            bool up = true;
+            for (int i = 0; i < 15 && up; i++)
             {
-                try
-                {
-                    ProcessStartInfo psi = new ProcessStartInfo(App.ExePath, "--stop-all --elevated");
-                    psi.UseShellExecute = true;
-                    psi.Verb = "runas";
-                    psi.WorkingDirectory = App.Root;
-                    Process.Start(psi);
-                    return 0;
-                }
-                catch (Win32Exception)
-                {
-                    // the permission prompt was declined
-                    if (left > 0)
-                    {
-                        App.Msg("חלק מהבוט עדיין פועל, כי לא אושרו הרשאות מנהל.\n\nהוא לא יופעל שוב אחרי הפעלה מחדש של המחשב, אז אפשר פשוט להפעיל מחדש את המחשב.",
-                            MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        return 1;
-                    }
-                }
+                up = AnyUp(ports);
+                if (up) Thread.Sleep(1000);
             }
-
-            if (left == 0)
+            // 4. one that doesn't answer: close it
+            if (up)
+            {
+                Stop("default", true, true);
+                Thread.Sleep(2000);
+                up = AnyUp(ports);
+            }
+            if (!up)
                 App.Msg("הבוט נעצר לגמרי.\nהוא לא יופעל אוטומטית, גם אחרי הפעלה מחדש של המחשב.\n\nכדי להפעיל אותו שוב: תפריט התחל ← WA-Claude Planner\n(או start-bot.bat בתיקיית התוכנה).");
             else
                 App.Msg("חלק מהבוט עדיין פועל.\n\nהוא לא יופעל שוב אחרי הפעלה מחדש של המחשב, אז אפשר פשוט להפעיל מחדש את המחשב.",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return left == 0 ? 0 : 1;
+            return up ? 1 : 0;
         }
     }
 }

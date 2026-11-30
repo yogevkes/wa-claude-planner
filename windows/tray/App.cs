@@ -27,8 +27,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("WA-Claude Planner")]
 [assembly: AssemblyCompany("yogevkes")]
 [assembly: AssemblyCopyright("MIT License")]
-[assembly: AssemblyVersion("2.1.0.0")]
-[assembly: AssemblyFileVersion("2.1.0.0")]
+[assembly: AssemblyVersion("2.2.0.0")]
+[assembly: AssemblyFileVersion("2.2.0.0")]
 
 namespace WaClaudePlanner
 {
@@ -267,7 +267,7 @@ namespace WaClaudePlanner
 
             string instance = "default";
             int port = DefaultPort;
-            bool open = false, setup = false, stop = false, stopAll = false, all = false, includeTray = false, elevated = false;
+            bool open = false, setup = false, stop = false, stopAll = false, all = false, includeTray = false;
             for (int i = 0; i < args.Length; i++)
             {
                 string a = args[i].ToLowerInvariant();
@@ -279,7 +279,6 @@ namespace WaClaudePlanner
                 else if (a == "--stop-all") stopAll = true;
                 else if (a == "--all") all = true;
                 else if (a == "--include-tray") includeTray = true;
-                else if (a == "--elevated") elevated = true;
             }
             if (!InstanceRe.IsMatch(instance))
             {
@@ -293,7 +292,7 @@ namespace WaClaudePlanner
                 return 1;
             }
 
-            if (stopAll) return Stopper.FullStop(elevated);
+            if (stopAll) return Stopper.FullStop();
             if (stop) return Stopper.Stop(instance, all, includeTray);
             if (setup) return SetupForm.Run();
             // a zip copy started for the first time: the setup window installs what's missing first

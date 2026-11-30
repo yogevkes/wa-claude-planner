@@ -383,3 +383,16 @@ test('no Windows launcher starts hidden PowerShell (antivirus heuristics flag it
     assert.doesNotMatch(text, /tray\.ps1|launcher\.ps1|stop-all\.ps1/i, f);
   }
 });
+
+test('background helpers: one lock per person, restart rules, settings port', async () => {
+  const { lockPath, restartDelay, settingsPort, EXIT_RESTART } = await import('../src/background.js');
+  assert.equal(lockPath('Roni', { platform: 'win32' }), '\\\\.\\pipe\\wa-claude-planner-roni');
+  assert.equal(lockPath('default', { platform: 'linux', tmp: '/tmp' }), path.join('/tmp', 'wa-claude-planner-default.sock'));
+  assert.equal(restartDelay(0), null); // shutdown from the settings page / tray: stay down
+  assert.equal(restartDelay(2), null); // WhatsApp logged out
+  assert.equal(restartDelay(EXIT_RESTART), 0);
+  assert.equal(restartDelay(1), 10000); // crash
+  assert.equal(settingsPort({}, true, {}), 3777);
+  assert.equal(settingsPort({ uiPort: 3801 }, false, {}), 3801);
+  assert.equal(settingsPort({ uiPort: 3801 }, false, { WA_CLAUDE_PORT: '4000' }), 4000);
+});
