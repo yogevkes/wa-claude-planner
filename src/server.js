@@ -100,6 +100,10 @@ export function createServer(planner, { port = 3777, exit = (code) => process.ex
       planner.installBootTask();
       return { ok: true };
     },
+    'POST /api/autostart/boot/remove': () => {
+      planner.removeBootTask();
+      return { ok: true };
+    },
     'POST /api/test-message': async () => {
       await planner.sendTest();
       return { ok: true };
