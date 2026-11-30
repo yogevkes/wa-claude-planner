@@ -8,6 +8,7 @@ import path from 'node:path';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-app-'));
 process.env.WA_CLAUDE_DATA = path.join(tmp, 'data');
 process.env.WA_CLAUDE_CONFIG = path.join(tmp, 'config.json');
+process.env.WA_CLAUDE_HOME = tmp; // instances\ (other people) are created here
 
 const { loadConfig, paths } = await import('../src/config.js');
 const { Planner, classifyClaudeError } = await import('../src/runtime.js');
@@ -293,6 +294,45 @@ test('setup stays complete during a short WhatsApp reconnect, and real Claude ca
   assert.equal(planner.status().setupComplete, false);
   await planner.stop();
   assert.equal(planner.wa.closed, true);
+});
+
+test('add a person from the settings page: own folder, config and fixed settings-page port', async () => {
+  const { planner } = makePlanner();
+  const started = [];
+  planner.startUser = (name, port, stopFirst = false) => (started.push({ name, port, stopFirst }), { name, url: `http://127.0.0.1:${port}`, opens: true });
+  await planner.start();
+  const { server, api } = await serve(planner);
+  try {
+    const r = await api('POST', '/api/users', { name: 'Roni' });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.name, 'roni');
+    const cfgFile = path.join(tmp, 'instances', 'roni', 'config.json');
+    const c = JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
+    assert.ok(c.uiPort >= 3778 && c.uiPort < 3900);
+    assert.deepEqual(c.watchChats, []);
+    assert.match(c.claudeConfigDir, /\.claude-roni$/);
+    assert.deepEqual(started, [{ name: 'roni', port: c.uiPort, stopFirst: false }]);
+
+    assert.equal((await api('POST', '/api/users', { name: 'roni' })).status, 400); // already there
+    assert.equal((await api('POST', '/api/users', { name: 'רוני' })).status, 400);
+    assert.equal((await api('POST', '/api/users', { name: 'default' })).status, 400);
+    assert.equal((await api('POST', '/api/users', { name: '../x' })).status, 400);
+
+    // one added by an older version (no fixed port) gets a different port and is restarted on it
+    fs.mkdirSync(path.join(tmp, 'instances', 'old'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'instances', 'old', 'config.json'), '{"groupName":"x"}');
+    assert.equal((await api('POST', '/api/users/open', { name: 'old' })).status, 200);
+    const old = JSON.parse(fs.readFileSync(path.join(tmp, 'instances', 'old', 'config.json'), 'utf8'));
+    assert.equal(old.groupName, 'x');
+    assert.ok(old.uiPort >= 3778 && old.uiPort !== c.uiPort);
+    assert.deepEqual(started.at(-1), { name: 'old', port: old.uiPort, stopFirst: true });
+
+    const users = (await api('GET', '/api/users')).body.users;
+    assert.deepEqual(users.map((u) => [u.name, u.running]), [['old', false], ['roni', false]]);
+  } finally {
+    server.close();
+    await planner.stop();
+  }
 });
 
 test('import from a wrong folder leaves the running bot untouched', async () => {

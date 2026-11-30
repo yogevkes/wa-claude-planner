@@ -16,8 +16,11 @@ function argValue(flag) {
   return i !== -1 ? process.argv[i + 1] : undefined;
 }
 
+/** Allowed instance (person) names: they become folder names and appear on command lines */
+export const NAME_RE = /^[a-z0-9_-]{1,32}$/i;
+
 export const INSTANCE = (argValue('--instance') || process.env.WA_CLAUDE_INSTANCE || 'default').trim();
-if (!/^[a-z0-9_-]{1,32}$/i.test(INSTANCE)) {
+if (!NAME_RE.test(INSTANCE)) {
   throw new Error(`Invalid instance name "${INSTANCE}" - use English letters, digits, - or _`);
 }
 export const IS_DEFAULT = INSTANCE.toLowerCase() === 'default';
@@ -31,7 +34,8 @@ export const INSTALLED = fs.existsSync(path.join(ROOT, 'install.json'));
 export const HOME =
   process.env.WA_CLAUDE_HOME ||
   (INSTALLED ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'WA-Claude Planner') : ROOT);
-const INSTANCE_DIR = IS_DEFAULT ? HOME : path.join(HOME, 'instances', INSTANCE);
+export const INSTANCES_DIR = path.join(HOME, 'instances');
+const INSTANCE_DIR = IS_DEFAULT ? HOME : path.join(INSTANCES_DIR, INSTANCE);
 
 export const DATA_DIR = process.env.WA_CLAUDE_DATA || path.join(INSTANCE_DIR, 'data');
 
@@ -56,20 +60,37 @@ for (const dir of [DATA_DIR, paths.work, paths.media, paths.logs]) {
 }
 
 /** Settings a brand-new (non-default) instance starts with */
-function newInstanceConfig(example) {
+function newInstanceConfig(example, name, extra = {}) {
   return {
     ...example,
     watchChats: [], // the new person picks their own chats
-    claudeConfigDir: path.join(os.homedir(), `.claude-${INSTANCE}`), // their own Claude subscription
+    claudeConfigDir: path.join(os.homedir(), `.claude-${name}`), // their own Claude subscription
     userContext: example.userContext,
+    ...extra,
   };
+}
+
+/**
+ * Create the folder + config.json of another person on this PC (settings page > add a person).
+ * uiPort is fixed so the tray and the main user's settings page can find their settings page.
+ */
+export function createInstance(name, uiPort) {
+  const dir = path.join(INSTANCES_DIR, name);
+  const file = path.join(dir, 'config.json');
+  if (fs.existsSync(file)) throw new Error(`"${name}" already exists`);
+  const defaults = JSON.parse(fs.readFileSync(paths.example, 'utf8'));
+  fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(newInstanceConfig(defaults, name, { uiPort }), null, 2), 'utf8');
+  // a Google connection file uploaded by this user (zip copies have no shared one) works for them too
+  if (fs.existsSync(paths.googleCreds)) fs.copyFileSync(paths.googleCreds, path.join(dir, 'data', 'google-credentials.json'));
+  return file;
 }
 
 export function loadConfig() {
   const defaults = JSON.parse(fs.readFileSync(paths.example, 'utf8'));
   if (!fs.existsSync(paths.config)) {
     fs.mkdirSync(path.dirname(paths.config), { recursive: true });
-    const initial = IS_DEFAULT ? defaults : newInstanceConfig(defaults);
+    const initial = IS_DEFAULT ? defaults : newInstanceConfig(defaults, INSTANCE);
     fs.writeFileSync(paths.config, JSON.stringify(initial, null, 2), 'utf8');
     console.log(`[config] Created ${paths.config}. Edit it if needed.`);
   }

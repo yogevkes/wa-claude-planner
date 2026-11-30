@@ -73,7 +73,9 @@ function Start-App {
 $script:icon = New-Object System.Windows.Forms.NotifyIcon
 $ico = Join-Path $root 'assets\icon.ico'
 $script:icon.Icon = if (Test-Path $ico) { New-Object System.Drawing.Icon($ico) } else { [System.Drawing.SystemIcons]::Application }
-$script:icon.Text = 'WA-Claude Planner'
+# another person on this PC (added on the settings page): their name on the icon
+$script:title = if ($Instance -ieq 'default') { 'WA-Claude Planner' } else { "WA-Claude Planner ($Instance)" }
+$script:icon.Text = $script:title
 $script:icon.Visible = $true
 
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
@@ -136,9 +138,10 @@ $menu.add_Opening({
 function Update-Status {
   $st = Invoke-Api 'GET' '/api/status'
   $script:status = $st
-  if (-not $st) { $script:icon.Text = 'WA-Claude Planner - לא פעיל'; return }
+  if (-not $st) { $script:icon.Text = "$($script:title) - לא פעיל"; return }
   $text = if (-not $st.setupComplete) { 'צריך להשלים הגדרה' } elseif ($st.paused) { 'מושהה' } else { 'פעיל' }
-  $script:icon.Text = ("WA-Claude Planner - $text").Substring(0, [Math]::Min(63, ("WA-Claude Planner - $text").Length))
+  $tip = "$($script:title) - $text"
+  $script:icon.Text = $tip.Substring(0, [Math]::Min(63, $tip.Length))
   # warn once when a working setup stays broken for ~30s (not on every short reconnect)
   if ($st.setupComplete) { $script:wasComplete = $true; $script:badTicks = 0 }
   elseif ($script:wasComplete) {
@@ -177,6 +180,23 @@ $timer.add_Tick({
 })
 
 Start-App
+
+# The other people on this PC (added on the settings page) start together with the main user,
+# each with their own tray icon. Ones added by an older version have no fixed port and are skipped.
+if ($Instance -ieq 'default') {
+  $homeDir = $root
+  if (Test-Path (Join-Path $root 'install.json')) { $homeDir = Join-Path $env:LOCALAPPDATA 'WA-Claude Planner' }
+  if ($env:WA_CLAUDE_HOME) { $homeDir = $env:WA_CLAUDE_HOME }
+  $trayScript = Join-Path $here 'tray.ps1'
+  Get-ChildItem -LiteralPath (Join-Path $homeDir 'instances') -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+    if ($_.Name -notmatch '^[A-Za-z0-9_-]{1,32}$') { return }
+    try { $c = Get-Content -LiteralPath (Join-Path $_.FullName 'config.json') -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return }
+    if ([int]$c.uiPort -gt 0) {
+      Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -File `"$trayScript`" -Instance $($_.Name) -Port $([int]$c.uiPort)"
+    }
+  }
+}
+
 if ($Open) {
   # give the server a moment to come up
   for ($i = 0; $i -lt 20 -and -not (Invoke-Api 'GET' '/api/status'); $i++) { Start-Sleep -Milliseconds 500 }
