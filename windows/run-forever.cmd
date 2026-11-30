@@ -13,6 +13,8 @@ if exist install.json (if /i "%INST%"=="default" (set "LOGDIR=%LOCALAPPDATA%\WA-
 if not exist "%LOGDIR%" mkdir "%LOGDIR%"
 rem The installed app ships its own Node.js in node\
 set "NODE=node"
+rem Node.js installed by the first-run setup may not be on this PATH yet (Task Scheduler keeps an old one)
+where node >nul 2>&1 || if exist "%ProgramFiles%\nodejs\node.exe" set "NODE=%ProgramFiles%\nodejs\node.exe"
 if exist "%CD%\node\node.exe" set "NODE=%CD%\node\node.exe"
 :loop
 if exist "stopped.flag" exit /b 0

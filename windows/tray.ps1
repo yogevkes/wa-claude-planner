@@ -27,7 +27,11 @@ if (-not $created) {
 }
 
 $node = Join-Path $root 'node\node.exe'
-if (-not (Test-Path $node)) { $node = 'node' }
+if (-not (Test-Path $node)) {
+  # Node.js installed a moment ago (first-run setup) may not be on this process's PATH yet
+  $pfNode = Join-Path $env:ProgramFiles 'nodejs\node.exe'
+  $node = if (-not (Get-Command node -ErrorAction SilentlyContinue) -and (Test-Path $pfNode)) { $pfNode } else { 'node' }
+}
 
 function Invoke-Api([string]$Method, [string]$Path) {
   try {
@@ -79,6 +83,11 @@ $miOpen.Font = New-Object System.Drawing.Font($miOpen.Font, [System.Drawing.Font
 $miPause = $menu.Items.Add('השהה')
 [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 $miData = $menu.Items.Add('תיקיית הנתונים והלוגים')
+# a copy from the GitHub zip (not the installer): shortcuts and start-at-sign-in are set in launcher.ps1
+if (-not (Test-Path (Join-Path $root 'install.json'))) {
+  $miSetup = $menu.Items.Add('קיצורי דרך והפעלה אוטומטית')
+  $miSetup.add_Click({ Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -File `"$(Join-Path $here 'launcher.ps1')`" -Setup" })
+}
 $miRestart = $menu.Items.Add('הפעלה מחדש')
 $miStop = $menu.Items.Add('עצירה מלאה (גם אחרי הפעלה מחדש של המחשב)')
 [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))

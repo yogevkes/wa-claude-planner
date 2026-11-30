@@ -375,6 +375,7 @@ export class Planner extends EventEmitter {
     const script = path.join(ROOT, 'windows', 'install-autostart.ps1');
     spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-Mode', 'Startup', '-Instance', INSTANCE], {
       detached: true,
+      windowsHide: true, // the script reports back in message boxes
       stdio: 'ignore',
     }).unref();
   }
