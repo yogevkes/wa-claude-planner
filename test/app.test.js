@@ -11,7 +11,7 @@ process.env.WA_CLAUDE_CONFIG = path.join(tmp, 'config.json');
 process.env.WA_CLAUDE_HOME = tmp; // instances\ (other people) are created here
 
 const { loadConfig, paths } = await import('../src/config.js');
-const { Planner, classifyClaudeError } = await import('../src/runtime.js');
+const { Planner, classifyClaudeError, trayExe } = await import('../src/runtime.js');
 const { createServer, listen, tailLog, EXIT_RESTART } = await import('../src/server.js');
 const { WhatsApp } = await import('../src/whatsapp.js');
 const { GoogleSetupError } = await import('../src/calendar.js');
@@ -364,5 +364,22 @@ test('import from a wrong folder leaves the running bot untouched', async () => 
   } finally {
     server.close();
     await planner.stop();
+  }
+});
+
+test('trayExe finds the Windows tray program only when it was built', () => {
+  const root = path.join('C:', 'app');
+  const exe = path.join(root, 'windows', 'bin', 'WA-Claude-Planner.exe');
+  assert.equal(trayExe(root, (f) => f === exe), exe);
+  assert.equal(trayExe(root, () => false), null);
+});
+
+test('no Windows launcher starts hidden PowerShell (antivirus heuristics flag it)', () => {
+  const root = path.resolve(import.meta.dirname, '..');
+  const files = ['start-bot.bat', 'stop-bot.bat', 'windows/new-user.bat', 'installer/wa-claude-planner.iss', 'src/runtime.js'];
+  for (const f of files) {
+    const text = fs.readFileSync(path.join(root, f), 'utf8');
+    assert.doesNotMatch(text, /-WindowStyle['",\s]+Hidden/i, f);
+    assert.doesNotMatch(text, /tray\.ps1|launcher\.ps1|stop-all\.ps1/i, f);
   }
 });

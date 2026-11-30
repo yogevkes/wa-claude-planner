@@ -41,6 +41,15 @@ export function classifyClaudeError(message) {
   return 'error';
 }
 
+/**
+ * The Windows tray program (windows\bin\WA-Claude-Planner.exe): built on the user's PC by start-bot.bat
+ * (windows\build-tray.cmd) or shipped in the installer. null when it isn't there (e.g. `npm start`).
+ */
+export function trayExe(root = ROOT, exists = fs.existsSync) {
+  const exe = path.join(root, 'windows', 'bin', 'WA-Claude-Planner.exe');
+  return exists(exe) ? exe : null;
+}
+
 export class Planner extends EventEmitter {
   /**
    * @param {object} o
@@ -567,8 +576,10 @@ export class Planner extends EventEmitter {
     // 2. stop its tray + bot, and remove a boot task if there is one (that asks for admin approval)
     let bootTask = false;
     if (process.platform === 'win32') {
-      const ps = (args) => new Promise((resolve) => execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', ...args], { windowsHide: true, timeout: 60000 }, (err) => resolve(!err)));
-      await ps(['-File', path.join(ROOT, 'windows', 'stop.ps1'), '-Instance', u.name, '-IncludeTray']);
+      const run = (file, args) => new Promise((resolve) => execFile(file, args, { windowsHide: true, timeout: 60000 }, (err) => resolve(!err)));
+      const exe = trayExe();
+      if (exe) await run(exe, ['--stop', '--instance', u.name, '--include-tray']);
+      else await run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'windows', 'stop.ps1'), '-Instance', u.name, '-IncludeTray']);
       const taskName = `WA-Claude-Planner-${u.name}`;
       bootTask = await new Promise((resolve) => execFile('schtasks.exe', ['/query', '/tn', taskName], { windowsHide: true, timeout: 15000 }, (err) => resolve(!err)));
       if (bootTask) {
@@ -591,21 +602,18 @@ export class Planner extends EventEmitter {
 
   startUser(name, port, stopFirst = false) {
     const url = `http://127.0.0.1:${port}`;
-    if (process.platform === 'win32') {
-      // that person's own tray icon: keeps their bot running and opens their settings page (-Open)
-      const q = (s) => `'${s.replace(/'/g, "''")}'`;
-      const stop = stopFirst ? `& ${q(path.join(ROOT, 'windows', 'stop.ps1'))} -Instance ${name} | Out-Null; ` : '';
-      const cmd = `${stop}& ${q(path.join(ROOT, 'windows', 'tray.ps1'))} -Instance ${name} -Port ${port} -Open`;
-      spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-WindowStyle', 'Hidden', '-Command', cmd], {
-        detached: true,
-        windowsHide: true,
-        stdio: 'ignore',
-      }).unref();
+    const exe = process.platform === 'win32' ? trayExe() : null;
+    if (exe) {
+      // that person's own tray icon: keeps their bot running and opens their settings page (--open)
+      const open = () => spawn(exe, ['--instance', name, '--port', String(port), '--open'], { cwd: ROOT, detached: true, stdio: 'ignore' }).unref();
+      if (stopFirst) execFile(exe, ['--stop', '--instance', name], { timeout: 60000 }, () => open());
+      else open();
       return { name, url, opens: true };
     }
     spawn(process.execPath, [path.join(ROOT, 'src', 'index.js'), '--instance', name], {
       cwd: ROOT,
       detached: true,
+      windowsHide: true,
       stdio: 'ignore',
       env: { ...process.env, WA_CLAUDE_PORT: String(port) },
     }).unref();

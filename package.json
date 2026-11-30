@@ -1,6 +1,6 @@
 {
   "name": "wa-claude-planner",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "WhatsApp self-group -> Claude -> Google Calendar planner (Windows-friendly)",
   "type": "module",
   "main": "src/index.js",

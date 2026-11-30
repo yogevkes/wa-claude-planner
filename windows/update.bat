@@ -13,6 +13,8 @@ tar -xf "%TMPDIR%\main.zip" -C "%TMPDIR%" || (echo Extract failed & pause & exit
 robocopy "%TMPDIR%\wa-claude-planner-main" "%ROOT%" /E /XD data instances node_modules .git /XF config.json /NFL /NDL /NJH /NJS /NP
 if %ERRORLEVEL% GEQ 8 (echo Copy failed & pause & exit /b 1)
 call npm install --no-fund --no-audit
+rem The tray program is rebuilt from the new code; it can't be replaced while it runs
+call "%ROOT%\windows\build-tray.cmd" || echo The tray program is running: run stop-bot.bat, then windows\build-tray.cmd, then start-bot.bat.
 echo.
-echo Updated. Restart the bot(s) to use the new version: reboot, or stop.ps1 -All and start again.
+echo Updated. Restart the bot(s) to use the new version: stop-bot.bat, then start-bot.bat.
 pause
