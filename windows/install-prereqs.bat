@@ -18,7 +18,7 @@ call :hasnode && (echo [OK] Node.js already installed) || (
 where claude >nul 2>&1 && (echo [OK] Claude Code already installed) || (
   if exist "%USERPROFILE%\.local\bin\claude.exe" (echo [OK] Claude Code already installed) else (
     echo Installing Claude Code...
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://claude.ai/install.ps1 | iex"
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0install-claude.ps1"
   )
 )
 set HASCLAUDE=0

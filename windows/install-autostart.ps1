@@ -20,8 +20,9 @@ if ($Mode -eq 'Startup') {
   $trigger = New-ScheduledTaskTrigger -AtStartup
   $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType S4U -RunLevel Limited
 } else {
-  $vbs = Join-Path $here 'start-hidden.vbs'
-  $action = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "`"$vbs`" $Instance"
+  # a hidden PowerShell console runs the loop; run-forever.cmd and node inherit it, so no window
+  $runner = (Join-Path $here 'run-forever.cmd') -replace "'", "''"
+  $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -Command `"& '$runner' $Instance`""
   $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
   $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
 }

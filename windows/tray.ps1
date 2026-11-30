@@ -1,5 +1,6 @@
 ﻿# WA-Claude Planner tray icon: keeps the app running in the background and gives quick access to it.
-# Started hidden by start-app.vbs (Start menu / Windows startup). -Open also opens the settings page.
+# Started hidden by powershell -WindowStyle Hidden (Start menu / Windows startup / start-bot.bat).
+# -Open also opens the settings page.
 # If the app is already running (e.g. the "start even when nobody is signed in" task), the tray
 # only acts as a remote control and doesn't start a second copy.
 param([string]$Instance = 'default', [int]$Port = 3777, [switch]$Open)

@@ -5,7 +5,7 @@ cd /d "%~dp0.."
 echo === WA-Claude Planner setup ===
 set MISSING=0
 where node >nul 2>&1 && (for /f "delims=" %%v in ('node -v') do echo [OK] Node.js %%v) || (echo [X] Node.js not found - install the LTS version from https://nodejs.org & set MISSING=1)
-(where claude >nul 2>&1 || if exist "%USERPROFILE%\.local\bin\claude.exe" ver >nul) && (echo [OK] Claude Code found) || (echo [X] Claude Code not found - in PowerShell run:  irm https://claude.ai/install.ps1 ^| iex   then run "claude" once to log in & set MISSING=1)
+(where claude >nul 2>&1 || if exist "%USERPROFILE%\.local\bin\claude.exe" ver >nul) && (echo [OK] Claude Code found) || (echo [X] Claude Code not found - run windows\install-prereqs.bat, which installs it and opens the login & set MISSING=1)
 if "%MISSING%"=="1" (echo. & echo Install what is missing, close this window, and run setup again. & pause & exit /b 1)
 if not exist data mkdir data
 if not exist config.json (copy config.example.json config.json >nul & echo [OK] config.json created)
