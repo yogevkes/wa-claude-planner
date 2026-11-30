@@ -10,6 +10,7 @@ const ready = process.argv.includes('--ready');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-demo-'));
 process.env.WA_CLAUDE_DATA = path.join(tmp, 'data');
 process.env.WA_CLAUDE_CONFIG = path.join(tmp, 'config.json');
+process.env.WA_CLAUDE_HOME = tmp; // "add a person" creates its folders here
 
 const { loadConfig } = await import('../src/config.js');
 const { Planner } = await import('../src/runtime.js');
@@ -95,6 +96,8 @@ const planner = new Planner({
     }),
   },
 });
+// demo: adding / opening a person creates their folder but doesn't start a second bot
+planner.startUser = (name, port) => ({ name, url: `http://127.0.0.1:${port}`, opens: true });
 if (ready) planner.state.d.groupJid = 'g1@g.us';
 const port = Number(process.env.PORT || 3790);
 await listen(createServer(planner, { port, exit: () => console.log('[exit requested]') }), port);

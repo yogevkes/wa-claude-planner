@@ -745,6 +745,9 @@ function renderDashboard() {
       h('section', { class: 'card span-2' },
         h('div', { class: 'card-head' }, h('h2', {}, 'פעילות אחרונה'), h('button', { class: 'btn ghost btn-sm', type: 'button', onclick: () => loadLogs(logList) }, icon('refresh'), 'רענון')),
         logList),
+      S.instance === 'default'
+        ? h('section', { class: 'card span-2' }, h('div', { class: 'card-head' }, h('h2', {}, 'אנשים נוספים במחשב הזה')), usersSection())
+        : null,
       h('section', { class: 'card span-2' },
         h('div', { class: 'card-head' }, h('h2', {}, 'מתקדם')),
         h('div', { class: 'info-list' },
@@ -760,6 +763,49 @@ function renderDashboard() {
       ),
     ),
   );
+}
+
+// Other people on this PC: each has their own bot (WhatsApp, Google Calendar, Claude) and settings page
+function usersSection() {
+  const list = h('div', { class: 'info-list' }, h('p', { class: 'muted small' }, 'טוען…'));
+  const statusText = (u) => (!u.running ? 'לא פעיל' : !u.setupComplete ? 'פעיל · ההגדרה לא הושלמה' : `פעיל${u.account ? ` · ${u.account}` : ''}`);
+  const row = (u) =>
+    h('div', { class: 'info-row' },
+      h('span', { class: 'info-k ltr' }, u.name),
+      h('span', { class: 'info-v' }, statusText(u)),
+      u.running
+        ? h('a', { class: 'btn secondary btn-sm', href: `http://127.0.0.1:${u.port}`, target: '_blank', rel: 'noopener' }, 'פתיחת ההגדרות')
+        : h('button', { class: 'btn secondary btn-sm', type: 'button', onclick: () => act(() => api.post('/api/users/open', { name: u.name }), 'מפעיל. דף ההגדרות ייפתח בחלון חדש').then(later) }, 'הפעלה ופתיחה'));
+  async function load() {
+    try {
+      const { users } = await api.get('/api/users');
+      list.replaceChildren(...(users.length ? users.map(row) : [h('p', { class: 'muted small' }, 'עוד לא נוספו אנשים.')]));
+    } catch (e) {
+      list.replaceChildren(h('p', { class: 'muted small' }, e.message));
+    }
+  }
+  const later = () => setTimeout(load, 6000);
+  const name = h('input', { type: 'text', dir: 'ltr', placeholder: 'roni', maxlength: 32, autocomplete: 'off', spellcheck: false });
+  const form = h('form', {
+    class: 'row advanced-extra',
+    onsubmit: (e) => {
+      e.preventDefault();
+      act(async () => {
+        const r = await api.post('/api/users', { name: name.value });
+        name.value = '';
+        if (!r.opens) window.open(r.url, '_blank');
+        later();
+        return r;
+      }, 'נוסף! דף ההגדרות שלו/ה נפתח בחלון חדש. ממשיכים שם, יחד איתו/ה.');
+    },
+  },
+    h('div', { class: 'field' }, h('label', {}, 'הוספת אדם: שם קצר באנגלית'), name),
+    h('button', { class: 'btn', type: 'submit' }, 'הוספה'));
+  load();
+  return h('div', {},
+    h('p', { class: 'muted small' }, 'לכל אדם נוסף יש בוט משלו: WhatsApp, יומן Google, מנוי Claude וקבוצה "עם עצמי" משלו, ודף הגדרות נפרד. מכינים מראש: בטלפון שלו/ה יוצרים קבוצת WhatsApp עם עצמו/ה, ומוודאים שיש לו/ה מנוי Claude. אחרי ההוספה נפתח האשף שלו/ה, ועוברים עליו יחד, עם הטלפון והחשבונות שלו/ה.'),
+    list,
+    form);
 }
 
 // "start even without signing in to Windows" (Task Scheduler task that runs at boot)
@@ -828,6 +874,11 @@ function render() {
   renderPills();
   const app = $('#app');
   if (!S) return;
+  if (S.instance && S.instance !== 'default') {
+    // another person's settings page: make clear whose accounts get connected here
+    $('.brand-sub').textContent = `ההגדרות של ${S.instance}: כל החיבורים כאן הם עם הטלפון והחשבונות של ${S.instance}`;
+    document.title = `WA-Claude Planner (${S.instance})`;
+  }
   if (!view.mode) view.mode = S.setupComplete ? 'dashboard' : 'wizard';
   app.replaceChildren(view.mode === 'wizard' ? renderWizard() : renderDashboard());
 }

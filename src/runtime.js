@@ -5,8 +5,9 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execFile } from 'node:child_process';
+import net from 'node:net';
 import cron from 'node-cron';
-import { paths, saveConfigPatch, INSTANCE, ROOT, HOME } from './config.js';
+import { paths, saveConfigPatch, INSTANCE, ROOT, HOME, IS_DEFAULT, NAME_RE, INSTANCES_DIR, createInstance } from './config.js';
 import { State } from './state.js';
 import { Calendar, getAuthorizedClient, googleClientFile, parseOAuthClient } from './calendar.js';
 import { askClaude, runClaudeCli, resolveClaudePath } from './claude.js';
@@ -434,6 +435,109 @@ export class Planner extends EventEmitter {
         this.emit('change', { bootTask: installed });
       }
     });
+  }
+
+  // ---------------- other people on this PC (instances) ----------------
+  /** @returns {{name: string, port: number, file: string}[]} */
+  instanceConfigs() {
+    if (!fs.existsSync(INSTANCES_DIR)) return [];
+    const out = [];
+    for (const d of fs.readdirSync(INSTANCES_DIR, { withFileTypes: true })) {
+      if (!d.isDirectory() || !NAME_RE.test(d.name)) continue;
+      const file = path.join(INSTANCES_DIR, d.name, 'config.json');
+      try {
+        const c = JSON.parse(fs.readFileSync(file, 'utf8'));
+        out.push({ name: d.name, port: Number(c.uiPort) || 0, file });
+      } catch {
+        /* not an instance folder */
+      }
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** The people added on this PC, and whether their bot is running (asks each one's settings server) */
+  async listUsers() {
+    if (!IS_DEFAULT) return [];
+    return Promise.all(
+      this.instanceConfigs().map(async ({ name, port }) => {
+        const u = { name, port, running: false, setupComplete: false, account: '' };
+        if (!port) return u;
+        try {
+          const r = await fetch(`http://127.0.0.1:${port}/api/status`, { signal: AbortSignal.timeout(1500) });
+          const s = await r.json();
+          if (String(s.instance).toLowerCase() === name.toLowerCase()) {
+            Object.assign(u, { running: true, setupComplete: Boolean(s.setupComplete), account: s.whatsapp?.me?.name || '' });
+          }
+        } catch {
+          /* not running */
+        }
+        return u;
+      }),
+    );
+  }
+
+  async freePort(taken) {
+    const isFree = (p) =>
+      new Promise((resolve) => {
+        const s = net.createServer();
+        s.once('error', () => resolve(false));
+        s.once('listening', () => s.close(() => resolve(true)));
+        s.listen(p, '127.0.0.1');
+      });
+    for (let p = 3778; p < 3900; p++) if (!taken.has(p) && (await isFree(p))) return p;
+    throw new Error('no free port for the settings page');
+  }
+
+  takenPorts() {
+    return new Set([3777, Number(this.cfg.uiPort) || 0, ...this.instanceConfigs().map((u) => u.port)]);
+  }
+
+  /** Settings page > add a person: create their folder + config and start their bot (its own wizard opens) */
+  async addUser(rawName) {
+    if (!IS_DEFAULT) throw new Error('מוסיפים אנשים מדף ההגדרות של המשתמש הראשי');
+    const name = String(rawName || '').trim().toLowerCase();
+    if (!NAME_RE.test(name) || name === 'default') throw new Error('שם לא תקין: רק אותיות באנגלית, ספרות, - או _ (עד 32 תווים)');
+    if (this.instanceConfigs().some((u) => u.name.toLowerCase() === name)) throw new Error(`כבר יש משתמש בשם ${name}`);
+    const port = await this.freePort(this.takenPorts());
+    createInstance(name, port);
+    this.log.info({ name, port }, 'added a person');
+    return this.startUser(name, port);
+  }
+
+  /** Start (if needed) another person's bot and open their settings page */
+  async openUser(rawName) {
+    if (!IS_DEFAULT) throw new Error('only from the main user');
+    const u = this.instanceConfigs().find((x) => x.name.toLowerCase() === String(rawName || '').toLowerCase());
+    if (!u) throw new Error('המשתמש לא נמצא');
+    if (u.port) return this.startUser(u.name, u.port);
+    // added by an older version (random port): give it a fixed one, then restart it on that port
+    const port = await this.freePort(this.takenPorts());
+    const c = JSON.parse(fs.readFileSync(u.file, 'utf8'));
+    fs.writeFileSync(u.file, JSON.stringify({ ...c, uiPort: port }, null, 2), 'utf8');
+    return this.startUser(u.name, port, true);
+  }
+
+  startUser(name, port, stopFirst = false) {
+    const url = `http://127.0.0.1:${port}`;
+    if (process.platform === 'win32') {
+      // that person's own tray icon: keeps their bot running and opens their settings page (-Open)
+      const q = (s) => `'${s.replace(/'/g, "''")}'`;
+      const stop = stopFirst ? `& ${q(path.join(ROOT, 'windows', 'stop.ps1'))} -Instance ${name} | Out-Null; ` : '';
+      const cmd = `${stop}& ${q(path.join(ROOT, 'windows', 'tray.ps1'))} -Instance ${name} -Port ${port} -Open`;
+      spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-WindowStyle', 'Hidden', '-Command', cmd], {
+        detached: true,
+        windowsHide: true,
+        stdio: 'ignore',
+      }).unref();
+      return { name, url, opens: true };
+    }
+    spawn(process.execPath, [path.join(ROOT, 'src', 'index.js'), '--instance', name], {
+      cwd: ROOT,
+      detached: true,
+      stdio: 'ignore',
+      env: { ...process.env, WA_CLAUDE_PORT: String(port) },
+    }).unref();
+    return { name, url, opens: false };
   }
 
   // ---------------- import an older installation ----------------

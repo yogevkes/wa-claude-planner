@@ -104,6 +104,9 @@ export function createServer(planner, { port = 3777, exit = (code) => process.ex
       planner.removeBootTask();
       return { ok: true };
     },
+    'GET /api/users': async () => ({ users: await planner.listUsers() }),
+    'POST /api/users': async (b) => planner.addUser(b.name),
+    'POST /api/users/open': async (b) => planner.openUser(b.name),
     'POST /api/test-message': async () => {
       await planner.sendTest();
       return { ok: true };
