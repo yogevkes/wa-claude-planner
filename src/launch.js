@@ -1,13 +1,15 @@
 // Starts or stops the bot with Node.js alone - used by start-bot.bat / stop-bot.bat when the tray
 // program (windows\bin\WA-Claude-Planner.exe) isn't there, e.g. a "Code > Download ZIP" copy or
 // after an antivirus removed it.
-//   node src/launch.js [--instance NAME] [--open]   start the bot in the background (and open the settings page)
+//   node src/launch.js [--instance NAME] [--open]   start the bot in the background (and open the settings page;
+//                                                   the first time, also add Desktop + Start-menu shortcuts to it)
 //   node src/launch.js --stop-all                   full stop: every person, stays off after a restart
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execFile } from 'node:child_process';
 import { ROOT, INSTANCE, IS_DEFAULT, HOME, INSTANCES_DIR, NAME_RE, paths, loadConfig } from './config.js';
 import { STOPPED_FLAG, settingsPort, isUp, sleep } from './background.js';
+import { ensureShortcuts } from './shortcuts.js';
 
 const args = process.argv.slice(2);
 const stopFlag = path.join(ROOT, STOPPED_FLAG);
@@ -92,13 +94,17 @@ async function start() {
     }).unref();
   }
   if (!open || !port) return 0;
+  // no tray icon to get back to the settings page: a Desktop + Start-menu shortcut instead (once)
+  const shortcuts = ensureShortcuts();
   for (let i = 0; i < 40; i++) {
     if (await isUp(port, 1500)) {
       openUrl(`http://127.0.0.1:${port}`);
+      if (await shortcuts) console.log('\nA "WA-Claude Planner" shortcut was added to the Desktop and the Start menu - it opens the settings page.\n');
       return 0;
     }
     await sleep(500);
   }
+  await shortcuts;
   console.log(`\nThe bot did not start. Details: ${path.join(paths.logs, 'console.log')}\n`);
   return 1;
 }

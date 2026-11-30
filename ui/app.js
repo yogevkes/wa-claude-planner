@@ -755,6 +755,7 @@ function renderDashboard() {
           h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, 'קובץ הגדרות'), h('span', { class: 'info-v ltr' }, S.configFile || '')),
           h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, 'תיקיית נתונים'), h('span', { class: 'info-v ltr' }, S.dataDir)),
         ),
+        S.ownShortcuts ? shortcutBox() : null,
         S.platform === 'win32' ? bootTaskBox() : null,
         h('div', { class: 'row advanced-extra' },
           h('button', { class: 'btn secondary btn-sm', type: 'button', onclick: () => { view.mode = 'wizard'; go(0); } }, 'אשף ההגדרה'),
@@ -825,6 +826,13 @@ function usersSection() {
     h('p', { class: 'muted small' }, 'לכל אדם נוסף יש בוט משלו: WhatsApp, יומן Google, מנוי Claude וקבוצה "עם עצמי" משלו, ודף הגדרות נפרד. מכינים מראש: בטלפון שלו/ה יוצרים קבוצת WhatsApp עם עצמו/ה, ומוודאים שיש לו/ה מנוי Claude. אחרי ההוספה נפתח האשף שלו/ה, ועוברים עליו יחד, עם הטלפון והחשבונות שלו/ה.'),
     list,
     form);
+}
+
+// No tray icon (a "Download ZIP" copy, or an antivirus removed it): a Desktop + Start-menu shortcut back to this page
+function shortcutBox() {
+  return h('div', { class: 'advanced-extra' },
+    h('p', { class: 'small muted' }, 'אין סמל ליד השעון? קיצור דרך בשולחן העבודה ובתפריט התחל פותח את הדף הזה, ומפעיל את הבוט אם הוא כבוי.'),
+    h('button', { class: 'btn secondary', type: 'button', onclick: () => act(() => api.post('/api/shortcuts'), 'נוצר קיצור דרך "WA-Claude Planner" בשולחן העבודה ובתפריט התחל') }, 'קיצור דרך לדף הזה בשולחן העבודה'));
 }
 
 // "start even without signing in to Windows" (Task Scheduler task that runs at boot)
