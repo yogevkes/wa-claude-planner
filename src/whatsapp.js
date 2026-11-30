@@ -51,10 +51,11 @@ export class WhatsApp {
   /**
    * @param {object} o
    * @param {(status: string) => void} [o.onStatus]  'connecting' | 'qr' | 'open' | 'closed' | 'logged_out'
+   * @param {() => Promise<boolean>} [o.onReplaced]  another connection replaced ours: resolve false to stay disconnected
    * @param {() => void} [o.onLoggedOut]  if set, called instead of exiting the process (the app re-links from the UI)
    */
-  constructor({ cfg, state, log, onMessage, inbox, onStatus, onLoggedOut }) {
-    Object.assign(this, { cfg, state, log, onMessage, inbox, onStatus, onLoggedOut });
+  constructor({ cfg, state, log, onMessage, inbox, onStatus, onLoggedOut, onReplaced }) {
+    Object.assign(this, { cfg, state, log, onMessage, inbox, onStatus, onLoggedOut, onReplaced });
     this.status = 'connecting';
     this.qr = null; // latest QR string while waiting to be linked
     this.me = null; // { id, name } of the linked account
@@ -144,6 +145,10 @@ export class WhatsApp {
           process.exit(2);
         }
         this.setStatus('closed');
+        // Another connection took over this WhatsApp link (e.g. the folder was copied to another computer
+        // or folder): reconnect only if this place should still run the bot (src/owner.js)
+        if (code === DisconnectReason.connectionReplaced && this.onReplaced && !(await this.onReplaced())) return;
+        if (gen !== this.gen) return;
         const delay = Math.min(60, 2 ** this.retry++) * 1000;
         this.log.warn({ code, delay }, 'WhatsApp disconnected, reconnecting');
         setTimeout(() => {

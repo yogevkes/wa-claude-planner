@@ -142,11 +142,11 @@ const dashSignature = () =>
   [S.whatsapp.status, S.whatsapp.me?.name, S.google.state, S.claude.state, S.claude.busy, S.paused, S.queued, S.setupComplete, S.group.jid, S.bootTask?.installed, S.bootTask?.pending].join('|');
 
 const STATE_TEXT = {
-  whatsapp: { open: 'מחובר', qr: 'ממתין לסריקה', connecting: 'מתחבר…', closed: 'מתחבר מחדש…', logged_out: 'נותק' },
+  whatsapp: { open: 'מחובר', qr: 'ממתין לסריקה', connecting: 'מתחבר…', closed: 'מתחבר מחדש…', logged_out: 'נותק', retired: 'פועל במקום אחר' },
   google: { ok: 'מחובר', not_authorized: 'לא מחובר', no_client: 'חסר חיבור', bad_client: 'חיבור לא תקין', error: 'שגיאה', unknown: 'בודק…' },
   claude: { ok: 'מוכן', not_installed: 'לא מותקן', not_logged_in: 'לא מחובר', error: 'שגיאה', unknown: 'בודק…' },
 };
-const tone = { open: 'ok', ok: 'ok', qr: 'warn', connecting: 'warn', closed: 'warn', unknown: 'warn', not_authorized: 'warn', not_logged_in: 'warn' };
+const tone = { open: 'ok', ok: 'ok', retired: 'warn', qr: 'warn', connecting: 'warn', closed: 'warn', unknown: 'warn', not_authorized: 'warn', not_logged_in: 'warn' };
 
 function renderPills() {
   const pills = $('#pills');
@@ -896,7 +896,33 @@ function importFrom(p) {
   restart('/api/import', { path: p });
 }
 
+// ---------------- another computer / folder runs the bot ----------------
+function renderRetired() {
+  const r = S.owner.retired;
+  const here = S.owner;
+  const sameHost = r.host && r.host === here.host;
+  const where = sameHost ? `לתיקייה אחרת במחשב הזה${r.folder ? ` (${r.folder})` : ''}` : `למחשב ${r.host || 'אחר'}${r.folder ? `, בתיקייה ${r.folder}` : ''}`;
+  const since = r.since ? new Date(r.since).toLocaleString('he-IL') : '';
+  return h('div', { class: 'retired-page' },
+    h('div', { class: 'banner' }, icon('pause', 'banner-ico'),
+      h('div', { class: 'banner-text' }, h('strong', {}, 'הבוט פועל עכשיו במקום אחר. '), 'כאן הוא מושבת: לא מתחבר ל-WhatsApp, לא עונה ולא נוגע ביומן.')),
+    h('section', { class: 'card' },
+      h('div', { class: 'card-head' }, h('h2', {}, 'הבוט עבר למקום אחר')),
+      h('p', {}, `החשבון הזה של WhatsApp עבר ${where}${since ? `, ב-${since}` : ''}. רק מקום אחד יכול להפעיל את הבוט, אז ההפעלה כאן נעצרה אוטומטית.`),
+      h('p', { class: 'muted' }, `המקום הזה: המחשב ${here.host}, התיקייה ${here.folder}`),
+      h('p', {}, 'אם זה המקום שבו הבוט צריך לפעול, אפשר להחזיר אותו לכאן. במקום האחר הוא יפסיק לפעול.'),
+      h('div', { class: 'row' },
+        h('button', {
+          class: 'btn', type: 'button',
+          onclick: () => {
+            if (!confirm('להפעיל את הבוט כאן? במקום האחר הוא יפסיק לפעול.')) return;
+            act(() => api.post('/api/owner/take-over'), 'הבוט פועל עכשיו כאן');
+          },
+        }, 'להפעיל את הבוט כאן'))));
+}
+
 // ---------------- render loop ----------------
+let shownRetired = false;
 function render() {
   renderPills();
   const app = $('#app');
@@ -906,6 +932,8 @@ function render() {
     $('.brand-sub').textContent = `ההגדרות של ${S.instance}: כל החיבורים כאן הם עם הטלפון והחשבונות של ${S.instance}`;
     document.title = `WA-Claude Planner (${S.instance})`;
   }
+  shownRetired = Boolean(S.owner?.retired);
+  if (shownRetired) return app.replaceChildren(renderRetired());
   if (!view.mode) view.mode = S.setupComplete ? 'dashboard' : 'wizard';
   app.replaceChildren(view.mode === 'wizard' ? renderWizard() : renderDashboard());
 }
@@ -919,6 +947,8 @@ async function refresh() {
     renderPills();
     return;
   }
+  if (Boolean(S.owner?.retired) !== shownRetired) return render();
+  if (shownRetired) return renderPills();
   if (!$('#app .wizard') && !$('#app .grid')) return render();
   renderPills();
   const typing = document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
