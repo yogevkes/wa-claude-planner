@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execFile } from 'node:child_process';
 import net from 'node:net';
+import os from 'node:os';
 import cron from 'node-cron';
 import { paths, saveConfigPatch, INSTANCE, ROOT, HOME, IS_DEFAULT, NAME_RE, INSTANCES_DIR, createInstance } from './config.js';
 import { State } from './state.js';
@@ -515,6 +516,77 @@ export class Planner extends EventEmitter {
     const c = JSON.parse(fs.readFileSync(u.file, 'utf8'));
     fs.writeFileSync(u.file, JSON.stringify({ ...c, uiPort: port }, null, 2), 'utf8');
     return this.startUser(u.name, port, true);
+  }
+
+  /**
+   * This bot is being removed (main user's settings page > disconnect and remove): unlink WhatsApp,
+   * revoke the Google Calendar permission, and stop. The main user's server then deletes the folder.
+   */
+  async leave() {
+    const whatsapp = (await this.wa?.logout?.()) || false;
+    let google = false;
+    try {
+      if (fs.existsSync(paths.googleToken)) {
+        await getAuthorizedClient().revokeCredentials();
+        google = true;
+      }
+    } catch (e) {
+      this.log.warn({ err: e }, 'could not revoke the Google permission');
+    }
+    this.log.info({ whatsapp, google }, 'leaving: disconnected');
+    await this.stop();
+    return { whatsapp, google };
+  }
+
+  /** Disconnect another person's bot (WhatsApp, Google, Claude login on this PC) and delete their folder */
+  async removeUser(rawName) {
+    if (!IS_DEFAULT) throw new Error('only from the main user');
+    const u = this.instanceConfigs().find((x) => x.name.toLowerCase() === String(rawName || '').toLowerCase());
+    if (!u) throw new Error('המשתמש לא נמצא');
+    let cfg = {};
+    try {
+      cfg = JSON.parse(fs.readFileSync(u.file, 'utf8'));
+    } catch {
+      /* removing anyway */
+    }
+    // 1. while it still runs: unlink its WhatsApp + revoke Google (needs its connection)
+    let left = null;
+    if (u.port) {
+      try {
+        const r = await fetch(`http://127.0.0.1:${u.port}/api/leave`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-wa-planner': '1' },
+          body: '{}',
+          signal: AbortSignal.timeout(20000),
+        });
+        if (r.ok) left = await r.json();
+      } catch {
+        /* not running */
+      }
+    }
+    // 2. stop its tray + bot, and remove a boot task if there is one (that asks for admin approval)
+    let bootTask = false;
+    if (process.platform === 'win32') {
+      const ps = (args) => new Promise((resolve) => execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', ...args], { windowsHide: true, timeout: 60000 }, (err) => resolve(!err)));
+      await ps(['-File', path.join(ROOT, 'windows', 'stop.ps1'), '-Instance', u.name, '-IncludeTray']);
+      const taskName = `WA-Claude-Planner-${u.name}`;
+      bootTask = await new Promise((resolve) => execFile('schtasks.exe', ['/query', '/tn', taskName], { windowsHide: true, timeout: 15000 }, (err) => resolve(!err)));
+      if (bootTask) {
+        spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'windows', 'uninstall-autostart.ps1'), '-Instance', u.name, '-KeepRunning'], {
+          detached: true,
+          windowsHide: true,
+          stdio: 'ignore',
+        }).unref();
+      }
+    }
+    // 3. delete their data (WhatsApp link, Google token, settings) and their Claude login on this PC
+    fs.rmSync(path.dirname(u.file), { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+    const claudeDir = path.join(os.homedir(), `.claude-${u.name}`);
+    if (cfg.claudeConfigDir && path.resolve(cfg.claudeConfigDir).toLowerCase() === claudeDir.toLowerCase()) {
+      fs.rmSync(claudeDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+    }
+    this.log.info({ name: u.name, ...left, bootTask }, 'removed a person');
+    return { name: u.name, whatsapp: Boolean(left?.whatsapp), google: Boolean(left?.google), bootTask };
   }
 
   startUser(name, port, stopFirst = false) {

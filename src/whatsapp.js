@@ -193,6 +193,21 @@ export class WhatsApp {
     await this.connect({ listGroups: this.listMode });
   }
 
+  /** Unlink this PC from the WhatsApp account (it disappears from "Linked devices" on the phone) */
+  async logout() {
+    if (!this.open || !this.sock) return false;
+    this.gen++; // the "logged out" close event that follows must not trigger a relink
+    try {
+      await Promise.race([this.sock.logout(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 10000))]);
+      return true;
+    } catch (e) {
+      this.log.warn({ err: e }, 'WhatsApp logout failed');
+      return false;
+    } finally {
+      this.open = false;
+    }
+  }
+
   /** Close the socket for good (shutdown / before an import replaces data\wa-auth) */
   close() {
     this.gen++;
