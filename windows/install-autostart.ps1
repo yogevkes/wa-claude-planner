@@ -86,12 +86,11 @@ try {
     $trigger = New-ScheduledTaskTrigger -AtStartup
     $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType S4U -RunLevel Limited
   } else {
-    # the tray program (no window, restarts the bot if it falls); no hidden PowerShell, which antivirus heuristics flag
-    $exe = Join-Path $here 'bin\WA-Claude-Planner.exe'
-    if (-not (Test-Path -LiteralPath $exe)) { throw "$exe is missing - start WA-Claude Planner once (start-bot.bat) and try again" }
-    $action = New-ScheduledTaskAction -Execute $exe -Argument "--instance $Instance" -WorkingDirectory $root
+    # the same restart loop as Startup mode, run without a window (S4U: no console pops up at sign-in)
+    $runner = Join-Path $here 'run-forever.cmd'
+    $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"`"$runner`" $Instance`""
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
-    $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+    $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType S4U -RunLevel Limited
   }
   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
     -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew `

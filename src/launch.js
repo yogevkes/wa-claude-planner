@@ -1,9 +1,11 @@
-// Starts or stops the bot with Node.js alone - used by start-bot.bat / stop-bot.bat when the tray
-// program (windows\bin\WA-Claude-Planner.exe) isn't there, e.g. a "Code > Download ZIP" copy or
-// after an antivirus removed it.
+// Starts or stops the bot with Node.js alone (start-bot.bat, stop-bot.bat, the installer's shortcuts).
+// There is no tray program: the bot runs under node.exe (src/supervisor.js), which antivirus programs
+// know, and the settings page is the way to control it.
 //   node src/launch.js [--instance NAME] [--open]   start the bot in the background (and open the settings page;
-//                                                   the first time, also add Desktop + Start-menu shortcuts to it)
+//                                                   a zip copy also gets Desktop / Start-menu / Startup shortcuts once)
 //   node src/launch.js --stop-all                   full stop: every person, stays off after a restart
+//   node src/launch.js --shutdown                   stop every person now, without turning automatic start off
+//                                                   (the installer, before it replaces the files)
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execFile } from 'node:child_process';
@@ -23,6 +25,7 @@ function openUrl(url) {
 /** Settings ports of everyone on this PC: the main user + the people added on the settings page */
 function allPorts() {
   const ports = new Set([3777]);
+  if (Number(process.env.WA_CLAUDE_PORT)) ports.add(Number(process.env.WA_CLAUDE_PORT));
   const read = (file) => {
     try {
       return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
@@ -47,15 +50,15 @@ function allPorts() {
 
 const run = (file, a) => new Promise((resolve) => execFile(file, a, { windowsHide: true, timeout: 30000 }, (err, out) => resolve(err ? '' : String(out))));
 
-async function stopAll() {
+async function stopAll({ remember = true } = {}) {
   // 1. remember the choice first, so nothing that restarts in the meantime (or after a reboot) comes back
-  fs.writeFileSync(stopFlag, `stopped ${new Date().toISOString()}\n`);
+  if (remember) fs.writeFileSync(stopFlag, `stopped ${new Date().toISOString()}\n`);
   // 2. the "start even without signing in" tasks
   if (process.platform === 'win32') {
     const list = await run('schtasks.exe', ['/query', '/fo', 'csv', '/nh']);
     for (const m of list.matchAll(/^"\\?(WA-Claude-Planner[A-Za-z0-9_-]*)"/gm)) await run('schtasks.exe', ['/end', '/tn', m[1]]);
   }
-  // 3. ask every bot to shut down; its supervisor / restart loop sees stopped.flag and ends too
+  // 3. ask every bot to shut down; it exits normally, so its supervisor ends too
   const ports = allPorts();
   await Promise.all(
     ports.map((p) =>
@@ -70,7 +73,8 @@ async function stopAll() {
   for (let i = 0; i < 15; i++) {
     const up = await Promise.all(ports.map((p) => isUp(p, 1500)));
     if (!up.some(Boolean)) {
-      console.log('\nWA-Claude Planner stopped. It stays off after a restart too - start it again with start-bot.bat.\n');
+      await sleep(1500); // let the supervisors exit too, so the installer can replace node.exe
+      if (remember) console.log('\nWA-Claude Planner stopped. It stays off after a restart too - start it again with start-bot.bat.\n');
       return 0;
     }
     await sleep(1000);
@@ -109,4 +113,4 @@ async function start() {
   return 1;
 }
 
-process.exitCode = await (args.includes('--stop-all') ? stopAll() : start());
+process.exitCode = await (args.includes('--stop-all') ? stopAll() : args.includes('--shutdown') ? stopAll({ remember: false }) : start());

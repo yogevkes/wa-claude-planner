@@ -634,7 +634,7 @@ const STEPS = [
         h('div', { class: 'row' },
           h('button', { class: 'btn', type: 'button', onclick: () => act(() => api.post('/api/test-message'), 'נשלחה הודעת בדיקה') }, 'שלח הודעת בדיקה'),
           h('button', { class: 'btn primary', type: 'button', onclick: () => { store.set('wizardDone', '1'); view.mode = 'dashboard'; render(); } }, 'ללוח הבקרה')),
-        h('p', { class: 'small muted', style: 'margin-top:18px' }, 'העוזר עולה אוטומטית עם Windows. אפשר לפתוח את המסך הזה מסמל המגש ליד השעון.'),
+        h('p', { class: 'small muted', style: 'margin-top:18px' }, 'העוזר עולה אוטומטית עם Windows. את המסך הזה פותחים מהקיצור WA-Claude Planner בשולחן העבודה או בתפריט התחל.'),
       );
     },
   },
@@ -828,10 +828,10 @@ function usersSection() {
     form);
 }
 
-// No tray icon (a "Download ZIP" copy, or an antivirus removed it): a Desktop + Start-menu shortcut back to this page
+// Zip copies (the installer makes its own): a Desktop + Start-menu shortcut back to this page
 function shortcutBox() {
   return h('div', { class: 'advanced-extra' },
-    h('p', { class: 'small muted' }, 'אין סמל ליד השעון? קיצור דרך בשולחן העבודה ובתפריט התחל פותח את הדף הזה, ומפעיל את הבוט אם הוא כבוי.'),
+    h('p', { class: 'small muted' }, 'מחקת את קיצור הדרך? קיצור דרך בשולחן העבודה ובתפריט התחל פותח את הדף הזה, ומפעיל את הבוט אם הוא כבוי.'),
     h('button', { class: 'btn secondary', type: 'button', onclick: () => act(() => api.post('/api/shortcuts'), 'נוצר קיצור דרך "WA-Claude Planner" בשולחן העבודה ובתפריט התחל') }, 'קיצור דרך לדף הזה בשולחן העבודה'));
 }
 
@@ -882,7 +882,7 @@ async function restart(path, body) {
         await new Promise((r) => setTimeout(r, 1500));
       }
     }
-    toast('השירות לא חזר. אם אין סמל במגש, הפעל את WA-Claude Planner מתפריט התחל.', true);
+    toast('השירות לא חזר. הפעל את WA-Claude Planner מהקיצור בשולחן העבודה או מתפריט התחל.', true);
   } catch (e) {
     toast(e.message, true);
   } finally {

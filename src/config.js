@@ -72,7 +72,7 @@ function newInstanceConfig(example, name, extra = {}) {
 
 /**
  * Create the folder + config.json of another person on this PC (settings page > add a person).
- * uiPort is fixed so the tray and the main user's settings page can find their settings page.
+ * uiPort is fixed so the main user's settings page (and stop-bot.bat) can find their settings page.
  */
 export function createInstance(name, uiPort) {
   const dir = path.join(INSTANCES_DIR, name);
