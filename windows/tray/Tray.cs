@@ -1,6 +1,7 @@
-﻿// The tray icon: keeps the bot (node src\index.js) running, restarts it if it falls, and gives
-// quick access to the settings page. If the bot is already running (e.g. the "start even when
-// nobody is signed in" task), the tray only acts as a remote control and doesn't start a second copy.
+﻿// The tray icon: a remote control for the bot. The bot itself runs under node.exe
+// (src\supervisor.js keeps it running and restarts it after a crash), so it keeps working even if an
+// antivirus blocks this program. If nothing is running, the tray starts the supervisor; if the bot
+// is already running (e.g. the "start even when nobody is signed in" task), it only controls it.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -82,18 +83,13 @@ namespace WaClaudePlanner
         System.Windows.Forms.Timer openTimer;
         int openTries;
 
-        Process child;              // the node process we started (if we own it)
-        bool owned;
+        bool owned;                 // we started the bot's supervisor
         bool quitting;
-        DateTime? restartAt;
-        DateTime startedAt;
-        bool warnedEarlyExit;
+        bool warnedNoStart;
         Dictionary<string, object> status;
         int downTicks;
         bool wasComplete;
         int badTicks;
-        StreamWriter consoleLog;
-        readonly object logLock = new object();
 
         TrayApp(string instance, int port, bool open)
         {
@@ -185,77 +181,25 @@ namespace WaClaudePlanner
 
         // ---------------- the bot process ----------------
 
+        /// <summary>Starts src\supervisor.js under node.exe, hidden; it runs the bot and restarts it after a crash</summary>
         void StartApp()
         {
-            if (App.Api(port, "GET", "/api/status", null, 3000) != null) { owned = false; return; }
+            if (File.Exists(App.StopFlag)) return;
+            if (App.Api(port, "GET", "/api/status", null, 3000) != null) return;
             string node = App.FindNode() ?? "node.exe";
-            ProcessStartInfo psi = new ProcessStartInfo(node, "src\\index.js --instance " + instance);
+            ProcessStartInfo psi = new ProcessStartInfo(node, "src\\supervisor.js --instance " + instance);
             psi.WorkingDirectory = App.Root;
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
-            // the bot writes its own app.log; this catches what happens before it can (a crash on start)
-            psi.RedirectStandardOutput = true;
-            psi.RedirectStandardError = true;
-            psi.StandardOutputEncoding = Encoding.UTF8;
-            psi.StandardErrorEncoding = Encoding.UTF8;
             if (port != App.DefaultPort) psi.EnvironmentVariables["WA_CLAUDE_PORT"] = port.ToString();
             try
             {
-                OpenConsoleLog();
-                Process p = new Process();
-                p.StartInfo = psi;
-                p.OutputDataReceived += OnOutput;
-                p.ErrorDataReceived += OnOutput;
-                p.Start();
-                p.BeginOutputReadLine();
-                p.BeginErrorReadLine();
-                child = p;
-                owned = true;
-                startedAt = DateTime.Now;
-                WriteLog("[tray] started the bot (pid " + p.Id + ")");
+                using (Process.Start(psi)) { }
+                owned = true;   // a second supervisor of the same person exits at once, so starting it again is harmless
             }
             catch (Exception e)
             {
-                WriteLog("[tray] could not start " + node + ": " + e.Message);
                 icon.ShowBalloonTip(10000, App.Name, "לא הצלחתי להפעיל את הבוט: " + e.Message, ToolTipIcon.Error);
-            }
-        }
-
-        void OpenConsoleLog()
-        {
-            lock (logLock)
-            {
-                if (consoleLog != null) return;
-                try
-                {
-                    string dir = App.LogsDir(instance);
-                    Directory.CreateDirectory(dir);
-                    string file = Path.Combine(dir, "console.log");
-                    if (File.Exists(file) && new FileInfo(file).Length > 5 * 1024 * 1024)
-                    {
-                        string old = Path.Combine(dir, "console.old.log");
-                        File.Delete(old);
-                        File.Move(file, old);
-                    }
-                    FileStream fs = new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
-                    consoleLog = new StreamWriter(fs, new UTF8Encoding(false));
-                    consoleLog.AutoFlush = true;
-                }
-                catch (Exception) { consoleLog = null; }
-            }
-        }
-
-        void OnOutput(object sender, DataReceivedEventArgs e)
-        {
-            if (e.Data != null) WriteLog(e.Data);
-        }
-
-        void WriteLog(string line)
-        {
-            lock (logLock)
-            {
-                if (consoleLog == null) return;
-                try { consoleLog.WriteLine(line); } catch (Exception) { }
             }
         }
 
@@ -303,37 +247,18 @@ namespace WaClaudePlanner
         void Watchdog()
         {
             if (quitting) return;
-            if (owned && child != null && child.HasExited)
-            {
-                if (restartAt == null)
-                {
-                    int code = child.ExitCode;
-                    WriteLog("[tray] the bot exited with code " + code);
-                    // 75 = restart requested from the settings page; anything else waits a bit (crash, or the boot task took over)
-                    restartAt = DateTime.Now.AddSeconds(code == 75 ? 0 : 10);
-                    if (code != 75 && code != 0 && !warnedEarlyExit && (DateTime.Now - startedAt).TotalSeconds < 30)
-                    {
-                        warnedEarlyExit = true;
-                        icon.ShowBalloonTip(15000, App.Name,
-                            "הבוט נעצר מיד אחרי שהופעל. הפרטים בקובץ console.log בתיקיית הלוגים (בתפריט של הסמל).", ToolTipIcon.Error);
-                    }
-                }
-                if (DateTime.Now >= restartAt.Value)
-                {
-                    restartAt = null;
-                    child.Dispose();
-                    child = null;
-                    owned = false;
-                    StartApp();
-                }
-                return;
-            }
+            // full stop from somewhere else (stop-bot.bat, another icon): this icon goes too
+            if (File.Exists(App.StopFlag)) { quitting = true; Exit(); return; }
             UpdateStatus();
-            if (!owned)
+            if (status != null) { downTicks = 0; return; }
+            downTicks++;
+            // every ~20s while nothing answers: start the supervisor (it does nothing if one already runs)
+            if (downTicks % 4 == 0) StartApp();
+            if (downTicks == 12 && !warnedNoStart)
             {
-                // remote-control mode: if the other copy goes away for good, take over
-                if (status != null) downTicks = 0; else downTicks++;
-                if (downTicks >= 4) { downTicks = 0; StartApp(); }
+                warnedNoStart = true;
+                icon.ShowBalloonTip(15000, App.Name,
+                    "הבוט לא עולה. הפרטים בקובץ console.log בתיקיית הלוגים (בתפריט של הסמל).", ToolTipIcon.Error);
             }
         }
 
@@ -352,11 +277,8 @@ namespace WaClaudePlanner
         void Quit()
         {
             quitting = true;
-            if (owned && child != null)
-            {
-                App.Api(port, "POST", "/api/shutdown", "{}", 8000);
-                try { if (!child.WaitForExit(8000)) child.Kill(); } catch (Exception) { }
-            }
+            // the bot exits normally, so its supervisor ends too
+            if (owned) App.Api(port, "POST", "/api/shutdown", "{}", 8000);
             Exit();
         }
 
@@ -366,7 +288,6 @@ namespace WaClaudePlanner
             if (openTimer != null) openTimer.Stop();
             icon.Visible = false;
             icon.Dispose();
-            lock (logLock) { if (consoleLog != null) { consoleLog.Dispose(); consoleLog = null; } }
             ExitThread();
         }
     }

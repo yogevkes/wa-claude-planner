@@ -1,7 +1,8 @@
 name: Build Windows installer
 
 # Every push / PR: tests + an installer artifact to try.
-# A tag like v2.0.0: the same, plus a GitHub Release with WA-Claude-Planner-Setup-2.0.0.exe.
+# A tag like v2.0.0: the same, plus a GitHub Release with WA-Claude-Planner-Setup-2.0.0.exe and
+# WA-Claude-Planner.zip (the code + the same tray program, for start-bot.bat / update.bat).
 on:
   push:
     branches: [main]
@@ -57,6 +58,20 @@ jobs:
           if ($p.ExitCode -ne 0) { Write-Host "::error::WA-Claude-Planner.exe --stop --all exited with $($p.ExitCode)"; exit 1 }
           Write-Host "OK: $((Get-Item windows\bin\WA-Claude-Planner.exe).VersionInfo.FileVersion)"
 
+      - name: Release zip (the code + the same tray program as the installer)
+        shell: pwsh
+        run: |
+          # One .exe for everyone: a single known file can be reported to antivirus vendors (submit.norton.com)
+          Write-Host "WA-Claude-Planner.exe SHA256: $((Get-FileHash windows\bin\WA-Claude-Planner.exe).Hash)"
+          New-Item -ItemType Directory -Force dist | Out-Null
+          git archive --format=zip --prefix=wa-claude-planner/ -o dist/source.zip HEAD
+          Expand-Archive dist/source.zip dist/zip
+          New-Item -ItemType Directory -Force dist/zip/wa-claude-planner/windows/bin | Out-Null
+          Copy-Item windows\bin\WA-Claude-Planner.exe dist/zip/wa-claude-planner/windows/bin/
+          Compress-Archive dist/zip/wa-claude-planner dist/WA-Claude-Planner.zip
+          Remove-Item dist/source.zip
+          Remove-Item dist/zip -Recurse
+
       - name: Assemble the app folder (code + production node_modules + node.exe)
         shell: pwsh
         env:
@@ -68,7 +83,7 @@ jobs:
           $app = 'dist/app'
           New-Item -ItemType Directory -Force $app, "$app/node" | Out-Null
           Copy-Item src, scripts, windows, ui, assets -Destination $app -Recurse
-          Copy-Item package.json, package-lock.json, config.example.json, README.md, PRIVACY.md -Destination $app
+          Copy-Item package.json, package-lock.json, config.example.json, README.md, PRIVACY.md, start-bot.bat, stop-bot.bat -Destination $app
           Push-Location $app
           npm ci --omit=dev --no-fund --no-audit
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -107,12 +122,16 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: WA-Claude-Planner-Setup-${{ env.APP_VERSION }}
-          path: dist/*.exe
+          name: WA-Claude-Planner-${{ env.APP_VERSION }}
+          path: |
+            dist/*.exe
+            dist/WA-Claude-Planner.zip
 
       - name: Publish the release
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.exe
+          files: |
+            dist/*.exe
+            dist/WA-Claude-Planner.zip
           generate_release_notes: true

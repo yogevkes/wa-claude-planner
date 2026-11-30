@@ -1,7 +1,8 @@
 @echo off
 rem Builds windows\bin\WA-Claude-Planner.exe (tray icon, setup window, full stop) from windows\tray\*.cs
 rem with the C# compiler that ships with Windows (.NET Framework 4). Nothing is downloaded.
-rem start-bot.bat runs this the first time; the installer ships a copy built by GitHub Actions.
+rem GitHub Actions runs this once per version and ships the same .exe to everyone (installer + release zip):
+rem one known file can be cleared with antivirus vendors, a copy built on each PC can't. For developers.
 setlocal
 set "CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if not exist "%CSC%" set "CSC=%WINDIR%\Microsoft.NET\Framework\v4.0.30319\csc.exe"

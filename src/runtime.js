@@ -610,7 +610,8 @@ export class Planner extends EventEmitter {
       else open();
       return { name, url, opens: true };
     }
-    spawn(process.execPath, [path.join(ROOT, 'src', 'index.js'), '--instance', name], {
+    // no tray program: their bot runs under its own supervisor (restarts it after a crash)
+    spawn(process.execPath, [path.join(ROOT, 'src', 'supervisor.js'), '--instance', name], {
       cwd: ROOT,
       detached: true,
       windowsHide: true,
