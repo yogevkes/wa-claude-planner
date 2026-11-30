@@ -773,9 +773,28 @@ function usersSection() {
     h('div', { class: 'info-row' },
       h('span', { class: 'info-k ltr' }, u.name),
       h('span', { class: 'info-v' }, statusText(u)),
-      u.running
-        ? h('a', { class: 'btn secondary btn-sm', href: `http://127.0.0.1:${u.port}`, target: '_blank', rel: 'noopener' }, 'פתיחת ההגדרות')
-        : h('button', { class: 'btn secondary btn-sm', type: 'button', onclick: () => act(() => api.post('/api/users/open', { name: u.name }), 'מפעיל. דף ההגדרות ייפתח בחלון חדש').then(later) }, 'הפעלה ופתיחה'));
+      h('span', { class: 'row' },
+        u.running
+          ? h('a', { class: 'btn secondary btn-sm', href: `http://127.0.0.1:${u.port}`, target: '_blank', rel: 'noopener' }, 'פתיחת ההגדרות')
+          : h('button', { class: 'btn secondary btn-sm', type: 'button', onclick: () => act(() => api.post('/api/users/open', { name: u.name }), 'מפעיל. דף ההגדרות ייפתח בחלון חדש').then(later) }, 'הפעלה ופתיחה'),
+        h('button', { class: 'btn ghost btn-sm', type: 'button', onclick: () => removeUser(u) }, 'ניתוק והסרה')));
+  async function removeUser(u) {
+    const ok = confirm(
+      `לנתק ולהסיר את ${u.name}?\n\n` +
+        `• הבוט שלו/ה ייעצר, וההגדרות והנתונים שלו/ה במחשב הזה יימחקו.\n` +
+        `• המחשב ינותק מה-WhatsApp שלו/ה, וההרשאה ליומן Google שלו/ה תבוטל.\n` +
+        `• ההתחברות ל-Claude שלו/ה תימחק מהמחשב הזה.\n\n` +
+        `היומן, ההודעות וחשבון Claude עצמם לא נפגעים. אי אפשר לבטל את הפעולה.`,
+    );
+    if (!ok) return;
+    const r = await act(() => api.post('/api/users/remove', { name: u.name }));
+    if (!r) return;
+    const notes = [];
+    if (!r.whatsapp) notes.push('המחשב לא נותק אוטומטית מ-WhatsApp (הבוט לא רץ). בטלפון שלו/ה: WhatsApp ← מכשירים מקושרים ← מוחקים את המחשב הזה.');
+    if (r.bootTask) notes.push('ההפעלה האוטומטית שלו/ה מוסרת עכשיו: מאשרים את חלון ההרשאות של Windows.');
+    toast(`${r.name} הוסר/ה.${notes.length ? ` ${notes.join(' ')}` : ''}`);
+    load();
+  }
   async function load() {
     try {
       const { users } = await api.get('/api/users');

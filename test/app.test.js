@@ -329,6 +329,22 @@ test('add a person from the settings page: own folder, config and fixed settings
 
     const users = (await api('GET', '/api/users')).body.users;
     assert.deepEqual(users.map((u) => [u.name, u.running]), [['old', false], ['roni', false]]);
+
+    // disconnect and remove: folder gone, its own Claude login folder too, nobody else touched
+    const homes = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+    process.env.HOME = process.env.USERPROFILE = tmp; // os.homedir() -> tmp
+    const claudeDir = path.join(tmp, '.claude-old');
+    fs.mkdirSync(claudeDir, { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'instances', 'old', 'config.json'), JSON.stringify({ uiPort: old.uiPort, claudeConfigDir: claudeDir }));
+    const rm = await api('POST', '/api/users/remove', { name: 'old' });
+    for (const [k, v] of Object.entries(homes)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    assert.equal(fs.existsSync(claudeDir), false);
+    assert.equal(rm.status, 200);
+    assert.deepEqual(rm.body, { name: 'old', whatsapp: false, google: false, bootTask: false });
+    assert.equal(fs.existsSync(path.join(tmp, 'instances', 'old')), false);
+    assert.ok(fs.existsSync(cfgFile));
+    assert.equal((await api('POST', '/api/users/remove', { name: 'old' })).status, 400);
+    assert.deepEqual((await api('GET', '/api/users')).body.users.map((u) => u.name), ['roni']);
   } finally {
     server.close();
     await planner.stop();
