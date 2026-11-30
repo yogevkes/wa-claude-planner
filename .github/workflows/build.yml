@@ -46,6 +46,17 @@ jobs:
           if ($bad) { exit 1 }
           Write-Host 'All scripts parse'
 
+      - name: Build the tray program (windows\bin\WA-Claude-Planner.exe) with the C# compiler that ships with Windows
+        shell: cmd
+        run: call windows\build-tray.cmd
+
+      - name: Check that the tray program runs
+        shell: pwsh
+        run: |
+          $p = Start-Process windows\bin\WA-Claude-Planner.exe -ArgumentList '--stop', '--all' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Write-Host "::error::WA-Claude-Planner.exe --stop --all exited with $($p.ExitCode)"; exit 1 }
+          Write-Host "OK: $((Get-Item windows\bin\WA-Claude-Planner.exe).VersionInfo.FileVersion)"
+
       - name: Assemble the app folder (code + production node_modules + node.exe)
         shell: pwsh
         env:

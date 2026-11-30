@@ -4,3 +4,4 @@ config.json
 instances/
 dist/
 stopped.flag
+windows/bin/

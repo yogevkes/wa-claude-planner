@@ -51,38 +51,43 @@ Name: "autostart"; Description: "{cm:AutoStart}"
 Type: filesandordirs; Name: "{app}\src"
 Type: filesandordirs; Name: "{app}\ui"
 Type: filesandordirs; Name: "{app}\node_modules"
+Type: filesandordirs; Name: "{app}\windows"
 
 [Files]
 Source: "..\dist\app\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-; PowerShell runs hidden (the shortcut starts minimized so no window flashes) - no VBS launchers,
-; which antivirus heuristics flag
-Name: "{userprograms}\{#AppName}"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File ""{app}\windows\tray.ps1"" -Open"; WorkingDir: "{app}"; IconFilename: "{app}\assets\icon.ico"; Flags: runminimized
+; Everything starts windows\bin\WA-Claude-Planner.exe, a normal Windows program (tray icon). No hidden
+; PowerShell and no VBS launchers, which antivirus heuristics (e.g. Norton IDP.Generic) flag.
+Name: "{userprograms}\{#AppName}"; Filename: "{app}\windows\bin\WA-Claude-Planner.exe"; Parameters: "--open"; WorkingDir: "{app}"
 ; full stop that also survives a restart (start again with the entry above)
-Name: "{userprograms}\{cm:StopApp}"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File ""{app}\windows\stop-all.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\assets\icon.ico"; Flags: runminimized
-Name: "{userstartup}\{#AppName}"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File ""{app}\windows\tray.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\assets\icon.ico"; Flags: runminimized; Tasks: autostart
+Name: "{userprograms}\{cm:StopApp}"; Filename: "{app}\windows\bin\WA-Claude-Planner.exe"; Parameters: "--stop-all"; WorkingDir: "{app}"
+Name: "{userstartup}\{#AppName}"; Filename: "{app}\windows\bin\WA-Claude-Planner.exe"; WorkingDir: "{app}"; Tasks: autostart
 
 [Run]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File ""{app}\windows\tray.ps1"" -Open"; Description: "{cm:LaunchApp}"; Flags: postinstall nowait skipifsilent runhidden
+Filename: "{app}\windows\bin\WA-Claude-Planner.exe"; Parameters: "--open"; Description: "{cm:LaunchApp}"; Flags: postinstall nowait skipifsilent
 ; silent upgrade (/SILENT): start it again quietly
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File ""{app}\windows\tray.ps1"""; Flags: nowait runhidden; Check: WizardSilent
+Filename: "{app}\windows\bin\WA-Claude-Planner.exe"; Flags: nowait; Check: WizardSilent
 
 [UninstallDelete]
 Type: files; Name: "{app}\stopped.flag"
 
 [UninstallRun]
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\windows\stop.ps1"" -All -IncludeTray"; Flags: runhidden; RunOnceId: "StopApp"
+Filename: "{app}\windows\bin\WA-Claude-Planner.exe"; Parameters: "--stop --all --include-tray"; RunOnceId: "StopApp"
 
 [Code]
-// Stop a running copy (tray + background app) before files are replaced
+// Stop a running copy (tray + background app) before files are replaced. Versions before 2.1 have
+// no tray program yet: their stop.ps1 does it.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
-  StopScript: String;
+  TrayExe, StopScript: String;
 begin
   Result := '';
+  TrayExe := ExpandConstant('{app}\windows\bin\WA-Claude-Planner.exe');
   StopScript := ExpandConstant('{app}\windows\stop.ps1');
-  if FileExists(StopScript) then
+  if FileExists(TrayExe) then
+    Exec(TrayExe, '--stop --all --include-tray', '', SW_HIDE, ewWaitUntilTerminated, ResultCode)
+  else if FileExists(StopScript) then
     Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' + StopScript + '" -All -IncludeTray', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;

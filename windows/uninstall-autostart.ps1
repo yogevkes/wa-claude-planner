@@ -29,7 +29,7 @@ if (-not $isAdmin) {
   if (-not (Confirm-Admin "כדי לבטל את ההפעלה בעליית המחשב, Windows יבקש עכשיו אישור מנהל.`nלוחצים אישור, ואז ""כן"" בחלון של Windows.")) { exit }
   $keep = if ($KeepRunning) { ' -KeepRunning' } else { '' }
   try {
-    Start-Process powershell -Verb RunAs -WindowStyle Hidden -ErrorAction Stop `
+    Start-Process powershell -Verb RunAs -ErrorAction Stop `
       -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Instance $Instance$keep"
   } catch {
     Show-Msg 'ההפעלה האוטומטית לא בוטלה, כי לא אושרו הרשאות מנהל.' 'Warning'

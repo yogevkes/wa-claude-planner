@@ -69,7 +69,7 @@ if (-not $isAdmin) {
   if (-not (Confirm-Admin "כדי שהבוט יעלה בעליית המחשב, Windows יבקש עכשיו אישור מנהל.`nלוחצים אישור, ואז ""כן"" בחלון של Windows.")) { Write-Log 'cancelled by the user'; exit }
   Write-Log 'asking for administrator approval'
   try {
-    Start-Process powershell -Verb RunAs -WindowStyle Hidden -ErrorAction Stop `
+    Start-Process powershell -Verb RunAs -ErrorAction Stop `
       -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Mode $Mode -Instance $Instance"
   } catch {
     Show-Msg 'ההפעלה האוטומטית לא הותקנה, כי לא אושרו הרשאות מנהל.' 'Warning'
@@ -86,9 +86,10 @@ try {
     $trigger = New-ScheduledTaskTrigger -AtStartup
     $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType S4U -RunLevel Limited
   } else {
-    # a hidden PowerShell console runs the loop; run-forever.cmd and node inherit it, so no window
-    $runner = (Join-Path $here 'run-forever.cmd') -replace "'", "''"
-    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -Command `"& '$runner' $Instance`""
+    # the tray program (no window, restarts the bot if it falls); no hidden PowerShell, which antivirus heuristics flag
+    $exe = Join-Path $here 'bin\WA-Claude-Planner.exe'
+    if (-not (Test-Path -LiteralPath $exe)) { throw "$exe is missing - start WA-Claude Planner once (start-bot.bat) and try again" }
+    $action = New-ScheduledTaskAction -Execute $exe -Argument "--instance $Instance" -WorkingDirectory $root
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
     $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
   }

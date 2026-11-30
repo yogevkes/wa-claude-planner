@@ -3,7 +3,7 @@ rem Keeps one instance running; restarts it 15s after a crash.  Usage: run-forev
 rem Exit code 2 = WhatsApp logged out (source installs without the settings page) -> stop and wait for a re-link.
 chcp 65001 >nul
 cd /d "%~dp0.."
-rem Full stop (windows\stop-all.ps1) leaves stopped.flag: stay off until the app is started again explicitly
+rem Full stop (stop-bot.bat / the tray menu) leaves stopped.flag: stay off until the app is started again explicitly
 if exist "stopped.flag" exit /b 0
 set "INST=%~1"
 if "%INST%"=="" set "INST=default"
