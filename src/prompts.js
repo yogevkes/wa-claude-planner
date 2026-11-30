@@ -24,7 +24,14 @@ Upcoming days:
 ${dayTable(cfg.timezone, 14, now)}
 
 About the user (written by them):
-${cfg.userContext || '(none)'}`;
+${cfg.userContext || '(none)'}${
+    cfg.replyStyle?.trim()
+      ? `
+
+How the user wants you to talk to them (written by them). Follow it in the wording and tone of every reply; where it differs from the default style guidance below, it wins. The JSON format and the WhatsApp formatting limits still apply:
+${cfg.replyStyle.trim()}`
+      : ''
+  }`;
 }
 
 function context(ctx) {
