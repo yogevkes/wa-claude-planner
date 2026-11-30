@@ -18,6 +18,7 @@ import { Inbox } from './inbox.js';
 import { makeWatchMatcher } from './names.js';
 import { localHour } from './time.js';
 import { startGoogleAuth } from './googleAuth.js';
+import { needsOwnShortcuts } from './shortcuts.js';
 
 export const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
@@ -674,6 +675,8 @@ export class Planner extends EventEmitter {
       dataDir: path.dirname(paths.state),
       configFile: paths.config,
       bootTask: this.bootTaskStatus(),
+      tray: Boolean(trayExe()),
+      ownShortcuts: needsOwnShortcuts(),
       home: HOME,
       startedAt: this.startedAt.toISOString(),
       paused: this.paused,

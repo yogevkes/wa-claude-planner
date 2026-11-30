@@ -3,7 +3,8 @@ rem Double-click: starts WA-Claude Planner (tray icon) and opens the settings pa
 rem First run of a copy from the GitHub release zip: the setup window installs Node.js and the components.
 rem Also turns automatic start back on after stop-bot.bat.
 rem Without the tray program (a "Code > Download ZIP" copy, or an antivirus removed it), the bot runs
-rem with Node.js alone: no tray icon, but everything else works from the settings page.
+rem with Node.js alone: no tray icon, but everything else works from the settings page, and the first
+rem run adds a "WA-Claude Planner" Desktop + Start-menu shortcut that opens it.
 if not exist "%~dp0src\index.js" (
   echo.
   echo  Extract the zip first: right-click the zip file ^> Extract All,
