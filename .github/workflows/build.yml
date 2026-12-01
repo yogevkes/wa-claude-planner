@@ -109,6 +109,23 @@ jobs:
           if ($left) { $left | Format-Table ProcessId, CommandLine -AutoSize | Out-String | Write-Host; exit 1 }
           Write-Host 'OK: started in the background and shut down'
 
+      - name: Smoke test stop.ps1 (what install-autostart runs before the boot task takes over) stops the supervisor too
+        shell: pwsh
+        run: |
+          $env:WA_CLAUDE_HOME = Join-Path $env:RUNNER_TEMP 'wa-home-stop'
+          Push-Location dist/app
+          & node\node.exe src\launch.js
+          $s = $null
+          for ($i = 0; $i -lt 40 -and -not $s; $i++) { Start-Sleep 1; try { $s = Invoke-RestMethod http://127.0.0.1:3777/api/status } catch {} }
+          if (-not $s) { Get-Content "$env:WA_CLAUDE_HOME\data\logs\console.log" -ErrorAction SilentlyContinue; exit 1 }
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File windows\stop.ps1 -Instance default
+          # a supervisor left behind would start the bot again within ~10s
+          Start-Sleep 15
+          $left = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'src\\(supervisor|index)\.js' }
+          Pop-Location
+          if ($left) { $left | Format-Table ProcessId, CommandLine -AutoSize | Out-String | Write-Host; exit 1 }
+          Write-Host 'OK: stop.ps1 stopped the bot and its supervisor'
+
       - name: Build the installer
         shell: pwsh
         run: |

@@ -378,6 +378,18 @@ test('no Windows launcher starts hidden PowerShell (antivirus heuristics flag it
   }
 });
 
+test('"start even without signing in": the script opens in a visible window, and stop.ps1 stops the supervisor too', () => {
+  const root = path.resolve(import.meta.dirname, '..');
+  const runtime = fs.readFileSync(path.join(root, 'src/runtime.js'), 'utf8');
+  const fn = runtime.slice(runtime.indexOf('runAutostartScript(name'), runtime.indexOf('installBootTask() {'));
+  // a hidden, detached PowerShell from Node never ran (no window, no permission prompt, nothing logged)
+  assert.match(fn, /start "WA-Claude Planner" powershell\.exe/);
+  assert.doesNotMatch(fn, /spawn\('powershell\.exe'/);
+  assert.match(fn, /failed = true/); // the settings page says so when nothing ran
+  const stop = fs.readFileSync(path.join(root, 'windows/stop.ps1'), 'utf8');
+  assert.match(stop, /src\\\\\(index\|supervisor\)/); // otherwise the supervisor restarts the bot right after install-autostart stops it
+});
+
 test('background helpers: one lock per person, restart rules, settings port', async () => {
   const { lockPath, restartDelay, settingsPort, EXIT_RESTART } = await import('../src/background.js');
   assert.equal(lockPath('Roni', { platform: 'win32' }), '\\\\.\\pipe\\wa-claude-planner-roni');

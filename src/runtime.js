@@ -467,21 +467,48 @@ export class Planner extends EventEmitter {
     if (!process.env.SESSIONNAME) {
       throw new Error('הבוט רץ עכשיו ברקע בלי חלונות (ההפעלה בעליית המחשב), אז אי אפשר להציג ממנו חלון אישור. מפעילים את WA-Claude Planner מתפריט התחל ומנסים שוב.');
     }
-    const fd = fs.openSync(path.join(paths.logs, 'autostart.log'), 'a');
-    try {
-      fs.writeSync(fd, `\n[${new Date().toISOString()}] ${name} requested from the settings page\n`);
-      const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'windows', name), '-Instance', INSTANCE, ...extraArgs], {
-        detached: true,
-        windowsHide: true,
-        stdio: ['ignore', fd, fd],
-      });
-      child.on('error', (e) => this.log.error({ err: e }, `${name} could not start`));
-      child.unref();
-    } finally {
-      fs.closeSync(fd);
-    }
+    const logFile = path.join(paths.logs, 'autostart.log');
+    fs.appendFileSync(logFile, `\n[${new Date().toISOString()}] ${name} requested from the settings page\n`);
+    const sizeAtRequest = fs.statSync(logFile).size;
+    // Opened the way a double-click opens a script: in its own visible console window (`start`).
+    // A hidden, detached PowerShell started from Node was stopped silently (antivirus heuristics flag
+    // hidden PowerShell; a DETACHED_PROCESS PowerShell has no console at all), so nothing ran and no
+    // permission prompt ever appeared. The script writes to autostart.log itself.
+    const script = path.join(ROOT, 'windows', name);
+    const extra = [INSTANCE, ...extraArgs].map((a, i) => (i === 0 ? `-Instance ${a}` : a)).join(' ');
+    const child = spawn('cmd.exe', ['/d', '/c', `start "WA-Claude Planner" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${script}" ${extra}`], {
+      cwd: ROOT,
+      windowsHide: true,
+      windowsVerbatimArguments: true,
+      stdio: 'ignore',
+    });
+    child.on('error', (e) => this.log.error({ err: e }, `${name} could not start`));
     this.bootTask.requestedAt = Date.now();
+    this.bootTask.failed = false;
     this.log.info(`${name}: waiting for the administrator approval`);
+    // install-autostart.ps1 logs its first line right away; nothing after 20s = it never ran
+    if (name === 'install-autostart.ps1') {
+      setTimeout(() => {
+        let size = 0;
+        try {
+          size = fs.statSync(logFile).size;
+        } catch {
+          /* no log = it didn't run */
+        }
+        if (size > sizeAtRequest) return;
+        this.bootTask.requestedAt = 0;
+        this.bootTask.failed = true;
+        this.log.warn(`${name} did not start (blocked by an antivirus?) - windows\\install-autostart.bat can be run by hand`);
+        this.emit('change', { bootTask: this.bootTask.installed });
+      }, 20000).unref();
+    }
+  }
+
+  /** Explorer window with windows\install-autostart.bat selected - the manual way when the button is blocked */
+  showAutostartBat() {
+    if (process.platform !== 'win32') throw new Error('only available on Windows');
+    spawn('explorer.exe', [`/select,"${path.join(ROOT, 'windows', 'install-autostart.bat')}"`], { windowsVerbatimArguments: true, detached: true, stdio: 'ignore' }).unref();
+    return { ok: true };
   }
 
   installBootTask() {
@@ -724,7 +751,7 @@ export class Planner extends EventEmitter {
   bootTaskStatus() {
     this.refreshBootTask();
     const b = this.bootTask;
-    return { installed: b.installed, pending: Date.now() - b.requestedAt < 3 * 60000 };
+    return { installed: b.installed, pending: Date.now() - b.requestedAt < 3 * 60000, failed: Boolean(b.failed) && !b.installed };
   }
 
   status() {

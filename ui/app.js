@@ -139,7 +139,7 @@ const view = { mode: null, step: Number(store.get('wizardStep')) || 0 };
 let stepSig = '';
 let dashSig = '';
 const dashSignature = () =>
-  [S.whatsapp.status, S.whatsapp.me?.name, S.google.state, S.claude.state, S.claude.busy, S.paused, S.queued, S.setupComplete, S.group.jid, S.bootTask?.installed, S.bootTask?.pending].join('|');
+  [S.whatsapp.status, S.whatsapp.me?.name, S.google.state, S.claude.state, S.claude.busy, S.paused, S.queued, S.setupComplete, S.group.jid, S.bootTask?.installed, S.bootTask?.pending, S.bootTask?.failed].join('|');
 
 const STATE_TEXT = {
   whatsapp: { open: 'מחובר', qr: 'ממתין לסריקה', connecting: 'מתחבר…', closed: 'מתחבר מחדש…', logged_out: 'נותק', retired: 'פועל במקום אחר' },
@@ -840,7 +840,11 @@ function bootTaskBox() {
   const b = S.bootTask || {};
   const waitHint = b.pending
     ? h('p', { class: 'small' }, '⏳ ממתין לאישור מנהל. לא קפץ חלון? לוחצים על סמל המגן המהבהב בשורת המשימות. הפרטים נרשמים ב-autostart.log בתיקיית הלוגים.')
-    : null;
+    : b.failed
+      ? h('div', {},
+          statusBox('warn', '⚠️', 'חלון האישור לא נפתח', h('p', { class: 'small' }, 'כנראה האנטי-וירוס חסם את ההפעלה מהדף. אפשר להתקין ידנית: לוחצים על הכפתור, ובחלון שנפתח לוחצים פעמיים על install-autostart.bat ומאשרים.')),
+          h('button', { class: 'btn ghost btn-sm', type: 'button', onclick: () => act(() => api.post('/api/autostart/boot/show-bat'), 'נפתחה התיקייה') }, 'פתיחת התיקייה עם install-autostart.bat'))
+      : null;
   if (b.installed) {
     return h('div', { class: 'advanced-extra' },
       statusBox('ok', '✅', 'הבוט עולה בעליית המחשב', h('p', { class: 'small' }, 'גם בלי שמישהו נכנס ל-Windows.')),
@@ -849,7 +853,7 @@ function bootTaskBox() {
   }
   return h('div', { class: 'advanced-extra' },
     h('p', { class: 'small muted' }, 'מחשב שאמור לעבוד תמיד? אפשר להפעיל את הבוט כבר בעליית Windows, גם בלי שמישהו נכנס למשתמש (למשל אחרי עדכון Windows). נדרש אישור מנהל.'),
-    h('button', { class: 'btn secondary', type: 'button', onclick: () => act(() => api.post('/api/autostart/boot'), 'נשלחה בקשת אישור. אם לא רואים חלון, לוחצים על סמל המגן המהבהב בשורת המשימות') }, 'הפעלה גם בלי כניסה ל-Windows'),
+    h('button', { class: 'btn secondary', type: 'button', onclick: () => act(() => api.post('/api/autostart/boot'), 'נפתח חלון של ההתקנה - מאשרים בו ואז בחלון ההרשאות של Windows') }, 'הפעלה גם בלי כניסה ל-Windows'),
     waitHint);
 }
 
