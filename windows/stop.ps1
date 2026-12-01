@@ -15,8 +15,10 @@ if ($IncludeTray) {
     }
   }
 }
+# the supervisor (src\supervisor.js) restarts the bot, so it goes before the bot itself
+$procs = @($procs | Where-Object { $_.CommandLine -match 'src\\supervisor\.js' }) + @($procs | Where-Object { $_.CommandLine -notmatch 'src\\supervisor\.js' })
 $procs |
-  Where-Object { $_.CommandLine -match 'run-forever\.cmd' -or $_.CommandLine -match 'src\\index\.js' } |
+  Where-Object { $_.CommandLine -match 'run-forever\.cmd' -or $_.CommandLine -match 'src\\(index|supervisor)\.js' } |
   ForEach-Object {
     $cl = $_.CommandLine
     if ($cl -match '--instance\s+"?([A-Za-z0-9_-]+)') { $inst = $Matches[1] }
