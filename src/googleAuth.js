@@ -2,7 +2,7 @@
 // Used by scripts/google-auth.js (console) and by the settings UI.
 import fs from 'node:fs';
 import http from 'node:http';
-import { google } from 'googleapis';
+import { calendar as googleCalendar } from '@googleapis/calendar';
 import { paths } from './config.js';
 import { loadOAuthClient, SCOPES } from './calendar.js';
 
@@ -52,7 +52,7 @@ export function startGoogleAuth({ timeoutMs = 10 * 60000 } = {}) {
           }
           fs.writeFileSync(paths.googleToken, JSON.stringify(tokens, null, 2));
           client.setCredentials(tokens);
-          const list = await google.calendar({ version: 'v3', auth: client }).calendarList.list();
+          const list = await googleCalendar({ version: 'v3', auth: client }).calendarList.list();
           const calendars = (list.data.items || []).map((c) => ({ id: c.id, summary: c.summary, primary: Boolean(c.primary) }));
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
           res.end(page('היומן חובר', '<div style="font-size:48px">✅</div><h2>היומן חובר</h2><p>אפשר לסגור את הלשונית ולחזור להגדרות.</p>'));

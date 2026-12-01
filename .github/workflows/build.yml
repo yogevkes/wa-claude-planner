@@ -68,7 +68,16 @@ jobs:
           Push-Location $app
           npm ci --omit=dev --no-fund --no-audit
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # Keep the installer small: nothing below is used at run time.
+          # sharp (+ its libvips binaries in @img): Baileys only needs it to make thumbnails when SENDING
+          # images, and it catches it being missing; this bot only sends text.
+          Remove-Item -Recurse -Force node_modules/sharp, node_modules/@img -ErrorAction SilentlyContinue
+          # type definitions, source maps and docs
+          Get-ChildItem node_modules -Recurse -File -Include *.d.ts, *.d.mts, *.d.cts, *.map, *.md, *.markdown |
+            Remove-Item -Force
           Pop-Location
+          $mb = [math]::Round(((Get-ChildItem $app -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), 1)
+          Write-Host "App folder: $mb MB"
           Copy-Item (Get-Command node).Source "$app/node/node.exe"
           Set-Content "$app/install.json" '{"installed": true}' -Encoding ascii
           if ($env:GOOGLE_CLIENT_JSON) {
@@ -92,6 +101,8 @@ jobs:
             exit 1
           }
           Write-Host "OK: v$($s.version), whatsapp=$($s.whatsapp.status), google=$($s.google.state)"
+          $err = Select-String -Path "$env:WA_CLAUDE_HOME\data\logs\app.log" -Pattern 'Cannot find (module|package)|ERR_MODULE_NOT_FOUND' -ErrorAction SilentlyContinue
+          if ($err) { $err | Out-String | Write-Host; exit 1 }
 
       - name: Smoke test start / stop in the background (launch.js + supervisor, no tray program)
         shell: pwsh
