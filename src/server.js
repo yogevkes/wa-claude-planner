@@ -10,7 +10,7 @@ import { makeShortcuts } from './shortcuts.js';
 
 const UI_DIR = path.join(ROOT, 'ui');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.png': 'image/png' };
-export const EXIT_RESTART = 75; // the tray / run-forever restarts the app on this code
+export const EXIT_RESTART = 75; // the supervisor / run-forever restarts the app on this code
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -105,7 +105,7 @@ export function createServer(planner, { port = 3777, exit = (code) => process.ex
       planner.removeBootTask();
       return { ok: true };
     },
-    // Desktop + Start-menu shortcut to this page, for a copy without the tray icon
+    // Desktop + Start-menu shortcut to this page (zip copies; the installer makes its own)
     'POST /api/shortcuts': () => makeShortcuts(),
     'GET /api/users': async () => ({ users: await planner.listUsers() }),
     'POST /api/users': async (b) => planner.addUser(b.name),

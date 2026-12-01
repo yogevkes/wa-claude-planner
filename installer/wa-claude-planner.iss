@@ -42,9 +42,12 @@ he.LaunchApp=פתח את WA-Claude Planner
 en.LaunchApp=Open WA-Claude Planner
 he.StopApp=עצירה מלאה של WA-Claude Planner
 en.StopApp=Stop WA-Claude Planner completely
+he.DesktopIcon=קיצור דרך בשולחן העבודה (פותח את דף ההגדרות)
+en.DesktopIcon=Desktop shortcut (opens the settings page)
 
 [Tasks]
 Name: "autostart"; Description: "{cm:AutoStart}"
+Name: "desktopicon"; Description: "{cm:DesktopIcon}"
 
 [InstallDelete]
 ; upgrades: replace the code folders completely so removed files don't linger
@@ -57,37 +60,42 @@ Type: filesandordirs; Name: "{app}\windows"
 Source: "..\dist\app\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-; Everything starts windows\bin\WA-Claude-Planner.exe, a normal Windows program (tray icon). No hidden
-; PowerShell and no VBS launchers, which antivirus heuristics (e.g. Norton IDP.Generic) flag.
-Name: "{userprograms}\{#AppName}"; Filename: "{app}\windows\bin\WA-Claude-Planner.exe"; Parameters: "--open"; WorkingDir: "{app}"
-; full stop that also survives a restart (start again with the entry above)
-Name: "{userprograms}\{cm:StopApp}"; Filename: "{app}\windows\bin\WA-Claude-Planner.exe"; Parameters: "--stop-all"; WorkingDir: "{app}"
-Name: "{userstartup}\{#AppName}"; Filename: "{app}\windows\bin\WA-Claude-Planner.exe"; WorkingDir: "{app}"; Tasks: autostart
+; No tray program (antivirus heuristics such as Norton IDP.Generic flag new, unsigned programs): the
+; shortcuts start start-bot.bat minimized, which starts the bot under the bundled node.exe (if it's off)
+; and opens the settings page. The full stop shows its result in a normal window.
+Name: "{userprograms}\{#AppName}"; Filename: "{app}\start-bot.bat"; WorkingDir: "{app}"; IconFilename: "{app}\assets\icon.ico"; Flags: runminimized
+Name: "{userdesktop}\{#AppName}"; Filename: "{app}\start-bot.bat"; WorkingDir: "{app}"; IconFilename: "{app}\assets\icon.ico"; Flags: runminimized; Tasks: desktopicon
+Name: "{userprograms}\{cm:StopApp}"; Filename: "{app}\stop-bot.bat"; WorkingDir: "{app}"; IconFilename: "{app}\assets\icon.ico"
+Name: "{userstartup}\{#AppName}"; Filename: "{app}\start-bot.bat"; Parameters: "--background"; WorkingDir: "{app}"; IconFilename: "{app}\assets\icon.ico"; Flags: runminimized; Tasks: autostart
 
 [Run]
-Filename: "{app}\windows\bin\WA-Claude-Planner.exe"; Parameters: "--open"; Description: "{cm:LaunchApp}"; Flags: postinstall nowait skipifsilent
+Filename: "{cmd}"; Parameters: "/d /c """"{app}\start-bot.bat"""""; WorkingDir: "{app}"; Description: "{cm:LaunchApp}"; Flags: postinstall nowait skipifsilent runminimized
 ; silent upgrade (/SILENT): start it again quietly
-Filename: "{app}\windows\bin\WA-Claude-Planner.exe"; Flags: nowait; Check: WizardSilent
+Filename: "{cmd}"; Parameters: "/d /c """"{app}\start-bot.bat"" --background"""; WorkingDir: "{app}"; Flags: nowait runhidden; Check: WizardSilent
 
 [UninstallDelete]
 Type: files; Name: "{app}\stopped.flag"
 
 [UninstallRun]
-Filename: "{app}\windows\bin\WA-Claude-Planner.exe"; Parameters: "--stop --all --include-tray"; RunOnceId: "StopApp"
+Filename: "{app}\node\node.exe"; Parameters: """{app}\src\launch.js"" --shutdown"; WorkingDir: "{app}"; Flags: runhidden; RunOnceId: "StopApp"
 
 [Code]
-// Stop a running copy (tray + background app) before files are replaced. Versions before 2.1 have
-// no tray program yet: their stop.ps1 does it.
+// Stop a running copy before files are replaced: ask every bot to shut down (2.3+). Older versions:
+// the tray program of 2.1-2.2, or stop.ps1 before that.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
-  TrayExe, StopScript: String;
+  Node, Launch, TrayExe, StopScript: String;
 begin
   Result := '';
+  Node := ExpandConstant('{app}\node\node.exe');
+  Launch := ExpandConstant('{app}\src\launch.js');
   TrayExe := ExpandConstant('{app}\windows\bin\WA-Claude-Planner.exe');
   StopScript := ExpandConstant('{app}\windows\stop.ps1');
   if FileExists(TrayExe) then
-    Exec(TrayExe, '--stop --all --include-tray', '', SW_HIDE, ewWaitUntilTerminated, ResultCode)
+    Exec(TrayExe, '--stop --all --include-tray', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  if FileExists(Node) and FileExists(Launch) then
+    Exec(Node, '"' + Launch + '" --shutdown', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode)
   else if FileExists(StopScript) then
     Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' + StopScript + '" -All -IncludeTray', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;

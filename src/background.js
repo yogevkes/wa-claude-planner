@@ -1,11 +1,11 @@
 // Helpers for running the bot in the background with Node.js alone (src/supervisor.js, src/launch.js).
-// node.exe is a well-known, signed program, so the bot keeps working even if an antivirus blocks the
-// tray icon (windows\bin\WA-Claude-Planner.exe), which is only a remote control for it.
+// node.exe is a well-known, signed program, so antivirus heuristics leave it alone; there is no
+// program of our own (tray icon) for them to flag.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-/** A full stop (tray menu / stop-bot.bat) leaves this file in the app folder; nothing restarts while it's there */
+/** A full stop (stop-bot.bat) leaves this file in the app folder; nothing restarts while it's there */
 export const STOPPED_FLAG = 'stopped.flag';
 /** The settings page asked for a restart (server.js EXIT_RESTART) */
 export const EXIT_RESTART = 75;
@@ -25,7 +25,7 @@ export function settingsPort(cfg, isDefault, env = process.env) {
 
 /**
  * How long to wait before starting the bot again after it exited with `code`;
- * null = don't (a normal exit: shutdown from the settings page or the tray, or WhatsApp logged out)
+ * null = don't (a normal exit: shutdown from the settings page or stop-bot.bat, or WhatsApp logged out)
  */
 export function restartDelay(code) {
   if (code === 0 || code === EXIT_LOGGED_OUT) return null;

@@ -1,10 +1,10 @@
 @echo off
-rem Double-click: starts WA-Claude Planner (tray icon) and opens the settings page.
-rem First run of a copy from the GitHub release zip: the setup window installs Node.js and the components.
+rem Double-click: starts WA-Claude Planner and opens the settings page. There is no tray icon: the bot
+rem runs in the background under Node.js, and the settings page controls it.
+rem First run of a zip copy: installs Node.js (winget) and the components in this window, then adds
+rem "WA-Claude Planner" shortcuts to the Desktop, the Start menu and the Windows Startup folder.
 rem Also turns automatic start back on after stop-bot.bat.
-rem Without the tray program (a "Code > Download ZIP" copy, or an antivirus removed it), the bot runs
-rem with Node.js alone: no tray icon, but everything else works from the settings page, and the first
-rem run adds a "WA-Claude Planner" Desktop + Start-menu shortcut that opens it.
+rem   start-bot.bat --background   start without opening the settings page (Windows Startup folder)
 if not exist "%~dp0src\index.js" (
   echo.
   echo  Extract the zip first: right-click the zip file ^> Extract All,
@@ -13,10 +13,9 @@ if not exist "%~dp0src\index.js" (
   pause
   exit /b 1
 )
-set "EXE=%~dp0windows\bin\WA-Claude-Planner.exe"
-if exist "%EXE%" (
-  start "" "%EXE%" --open && exit /b 0
-  echo The tray program could not start - an antivirus may be blocking it. Starting without it...
-)
 call "%~dp0windows\setup-console.cmd" || (pause & exit /b 1)
+if /i "%~1"=="--background" (
+  node "%~dp0src\launch.js"
+  exit /b 0
+)
 node "%~dp0src\launch.js" --open || pause

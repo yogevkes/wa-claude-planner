@@ -1,6 +1,6 @@
 // Keeps one person's bot (src/index.js) running in the background and starts it again after a crash.
-// Started hidden by the tray icon or by src/launch.js:   node src/supervisor.js [--instance NAME]
-// A normal exit of the bot (shutdown from the settings page or the tray) ends it, and so does a full
+// Started hidden by src/launch.js (start-bot.bat):   node src/supervisor.js [--instance NAME]
+// A normal exit of the bot (shutdown from the settings page or stop-bot.bat) ends it, and so does a full
 // stop (stopped.flag). One per person: a second copy sees the lock taken and exits at once.
 // The bot's console output goes to logs\console.log, so a crash on start is never invisible.
 import fs from 'node:fs';

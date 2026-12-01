@@ -43,15 +43,6 @@ export function classifyClaudeError(message) {
   return 'error';
 }
 
-/**
- * The Windows tray program (windows\bin\WA-Claude-Planner.exe): built on the user's PC by start-bot.bat
- * (windows\build-tray.cmd) or shipped in the installer. null when it isn't there (e.g. `npm start`).
- */
-export function trayExe(root = ROOT, exists = fs.existsSync) {
-  const exe = path.join(root, 'windows', 'bin', 'WA-Claude-Planner.exe');
-  return exists(exe) ? exe : null;
-}
-
 export class Planner extends EventEmitter {
   /**
    * @param {object} o
@@ -650,13 +641,11 @@ export class Planner extends EventEmitter {
         /* not running */
       }
     }
-    // 2. stop its tray + bot, and remove a boot task if there is one (that asks for admin approval)
+    // 2. it shut down by itself above (its supervisor ends with it); only one that didn't answer is stopped
+    //    here. Then remove a boot task if there is one (that asks for admin approval)
     let bootTask = false;
     if (process.platform === 'win32') {
-      const run = (file, args) => new Promise((resolve) => execFile(file, args, { windowsHide: true, timeout: 60000 }, (err) => resolve(!err)));
-      const exe = trayExe();
-      if (exe) await run(exe, ['--stop', '--instance', u.name, '--include-tray']);
-      else await run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'windows', 'stop.ps1'), '-Instance', u.name, '-IncludeTray']);
+      if (!left) await this.stopInstance(u.name);
       const taskName = `WA-Claude-Planner-${u.name}`;
       bootTask = await new Promise((resolve) => execFile('schtasks.exe', ['/query', '/tn', taskName], { windowsHide: true, timeout: 15000 }, (err) => resolve(!err)));
       if (bootTask) {
@@ -677,17 +666,20 @@ export class Planner extends EventEmitter {
     return { name: u.name, whatsapp: Boolean(left?.whatsapp), google: Boolean(left?.google), bootTask };
   }
 
-  startUser(name, port, stopFirst = false) {
+  /** Stop one person's bot that doesn't answer the settings API (windows\stop.ps1 finds it by its command line) */
+  stopInstance(name) {
+    if (process.platform !== 'win32') return Promise.resolve(false);
+    const script = path.join(ROOT, 'windows', 'stop.ps1');
+    return new Promise((resolve) =>
+      execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-Instance', name], { windowsHide: true, timeout: 60000 }, (err) => resolve(!err)),
+    );
+  }
+
+  async startUser(name, port, stopFirst = false) {
     const url = `http://127.0.0.1:${port}`;
-    const exe = process.platform === 'win32' ? trayExe() : null;
-    if (exe) {
-      // that person's own tray icon: keeps their bot running and opens their settings page (--open)
-      const open = () => spawn(exe, ['--instance', name, '--port', String(port), '--open'], { cwd: ROOT, detached: true, stdio: 'ignore' }).unref();
-      if (stopFirst) execFile(exe, ['--stop', '--instance', name], { timeout: 60000 }, () => open());
-      else open();
-      return { name, url, opens: true };
-    }
-    // no tray program: their bot runs under its own supervisor (restarts it after a crash)
+    // a bot of this person started by an older version, without a fixed port: stop it first
+    if (stopFirst) await this.stopInstance(name);
+    // their bot runs under its own supervisor (restarts it after a crash); the settings page opens their page
     spawn(process.execPath, [path.join(ROOT, 'src', 'supervisor.js'), '--instance', name], {
       cwd: ROOT,
       detached: true,
@@ -728,7 +720,7 @@ export class Planner extends EventEmitter {
     this.log.info({ from: src }, 'imported an existing installation - restarting');
   }
 
-  // ---------------- status for the UI / tray ----------------
+  // ---------------- status for the UI ----------------
   bootTaskStatus() {
     this.refreshBootTask();
     const b = this.bootTask;
@@ -754,7 +746,6 @@ export class Planner extends EventEmitter {
       dataDir: path.dirname(paths.state),
       configFile: paths.config,
       bootTask: this.bootTaskStatus(),
-      tray: Boolean(trayExe()),
       ownShortcuts: needsOwnShortcuts(),
       home: HOME,
       startedAt: this.startedAt.toISOString(),

@@ -1,5 +1,5 @@
 @echo off
-rem First-run setup without the tray program (start-bot.bat calls this): installs Node.js with winget
+rem First-run setup (start-bot.bat calls this every time; it's quick once done): installs Node.js with winget
 rem if it's missing and the app's components (npm ci), in this console window. Leaves Node.js on PATH.
 rem the installed app ships its own Node.js in node\
 if exist "%~dp0..\node\node.exe" set "PATH=%~dp0..\node;%PATH%"
