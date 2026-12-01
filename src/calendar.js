@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { google } from 'googleapis';
+import { calendar as googleCalendar, auth as googleAuth } from '@googleapis/calendar';
 import { paths } from './config.js';
 
 export const SCOPES = ['https://www.googleapis.com/auth/calendar'];
@@ -37,7 +37,7 @@ export function loadOAuthClient() {
     );
   }
   const c = parseOAuthClient(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
-  return new google.auth.OAuth2(c.client_id, c.client_secret);
+  return new googleAuth.OAuth2(c.client_id, c.client_secret);
 }
 
 export function getAuthorizedClient() {
@@ -128,7 +128,7 @@ function compact(ev) {
 
 export class Calendar {
   constructor(auth, cfg) {
-    this.api = google.calendar({ version: 'v3', auth });
+    this.api = googleCalendar({ version: 'v3', auth });
     this.cfg = cfg;
     this.id = cfg.calendarId || 'primary';
     this.tz = cfg.timezone;
