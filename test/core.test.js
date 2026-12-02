@@ -374,6 +374,30 @@ test('handleWatched routes by address-book name, lid alt, group subject; ignores
   assert.equal(chats['המשפחה- קבוצה'].messages[0].note, 'תמונה');
 });
 
+test('names without an address book (new install / re-link): watch-list name, lid -> number from Baileys, pushName', async () => {
+  const roni = { name: 'רוני', jid: '972501111187@s.whatsapp.net', phone: '972501111187' };
+  const { wa, inbox } = fakeWa([roni, 'המשפחה']);
+  wa.contacts = {}; // nothing synced from the phone
+  wa.subjects = { 'fam@g.us': 'המשפחה' };
+  // WhatsApp addresses her by lid and sends no alt / pushName; Baileys' store knows the number
+  wa.sock = { signalRepository: { lidMapping: { getPNForLID: async (lid) => (lid === 'r1@lid' ? '972501111187:3@s.whatsapp.net' : null) } } };
+  await wa.handle({ key: { id: 'g1', remoteJid: 'fam@g.us', participant: 'r1@lid' }, messageTimestamp: now(), message: { conversation: 'יש 6 בקבוקים במרשם' } });
+  // her private chat, lid only: still matched to the watch entry "רוני"
+  await wa.handle({ key: { id: 'p1', remoteJid: 'r1@lid' }, messageTimestamp: now(), message: { conversation: 'תבדוק תוקף' } });
+  // someone not in the list: their own WhatsApp name, then the number with a +
+  await wa.handle({ key: { id: 'g2', remoteJid: 'fam@g.us', participant: 'x@lid', participantAlt: '972502222222@s.whatsapp.net' }, pushName: 'יולי', messageTimestamp: now(), message: { conversation: 'אני בדרך' } });
+  await wa.handle({ key: { id: 'g3', remoteJid: 'fam@g.us', participant: 'x@lid' }, messageTimestamp: now(), message: { conversation: 'הגעתי' } });
+  await wa.handle({ key: { id: 'g4', remoteJid: 'fam@g.us', participant: 'y@lid', participantAlt: '972503333333@s.whatsapp.net' }, messageTimestamp: now(), message: { conversation: 'מי זה?' } });
+  const chats = inbox.data.chats;
+  const senders = chats['המשפחה'].messages.map((x) => x.sender);
+  assert.deepEqual(senders, ['רוני', 'יולי', 'יולי', '+972503333333']);
+  assert.equal(chats['רוני'].messages[0].sender, 'רוני');
+  assert.equal(wa.nameOf('972501111187:7@s.whatsapp.net'), 'רוני');
+  // a saved address-book name still wins
+  wa.contacts['972501111187@s.whatsapp.net'] = 'רוני ❤️';
+  assert.equal(wa.nameOf('r1@lid'), 'רוני ❤️');
+});
+
 test('inbox: messages before first run are context only; markScanned advances', () => {
   const inbox = new Inbox(path.join(tmp, `inbox-${Math.random()}.json`));
   inbox.add('אמא', 'a@lid', { id: 'o', ts: inbox.data.initTs - 3600, fromMe: false, sender: 'אמא', text: 'ישן' });

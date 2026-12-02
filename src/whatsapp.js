@@ -14,6 +14,9 @@ import makeWASocket, {
 import { paths } from './config.js';
 import { makeWatchMatcher, normName } from './names.js';
 
+/** "972501234567:12@s.whatsapp.net" -> "972501234567@s.whatsapp.net" (drop the device part) */
+const bareJid = (j) => String(j || '').replace(/:\d+@/, '@');
+
 const toNum = (ts) => Number(ts?.toNumber ? ts.toNumber() : ts || 0);
 const MAX_MEDIA_BYTES = 15 * 1024 * 1024;
 
@@ -64,6 +67,7 @@ export class WhatsApp {
     this.subjects = {}; // group jid -> subject
     this.lidPn = {}; // lid -> pn and pn -> lid
     this.contacts = {}; // jid (pn or lid) -> saved address-book name
+    this.pushNames = {}; // jid -> the name people chose for themselves in WhatsApp (fallback)
     try {
       this.contacts = JSON.parse(fs.readFileSync(paths.contacts, 'utf8'));
     } catch {
@@ -127,7 +131,7 @@ export class WhatsApp {
         this.qr = null;
         this.me = sock.user ? { id: sock.user.id, name: sock.user.name || sock.user.verifiedName || '' } : null;
         this.setStatus('open');
-        this.log.info('WhatsApp connected');
+        this.log.info({ contacts: Object.keys(this.contacts).length }, 'WhatsApp connected');
         if (listGroups) return this.printGroups();
         await this.resolveGroup();
         this.waiters.splice(0).forEach((w) => w());
@@ -304,8 +308,54 @@ export class WhatsApp {
     }
   }
 
+  /**
+   * Display name for a person's jid (pn or lid, with or without a :device suffix).
+   * 1. the saved address-book name (synced from the phone - only right after linking, so a new
+   *    install or a re-link can start with few or none);
+   * 2. the name the user gave that person in the watch list (picked on the settings page);
+   * 3. the name they chose for themselves in WhatsApp (pushName), when we've seen one.
+   */
   nameOf(jid) {
-    return this.contacts[jid] || this.contacts[this.lidPn[jid]] || '';
+    if (!jid) return '';
+    const bare = bareJid(jid);
+    const alt = this.lidPn[bare];
+    for (const j of [bare, alt]) if (j && this.contacts[j]) return this.contacts[j];
+    for (const j of [bare, alt]) {
+      const n = j && this.watchNameOf(j);
+      if (n) return n;
+    }
+    for (const j of [bare, alt]) if (j && this.pushNames[j]) return this.pushNames[j];
+    return '';
+  }
+
+  /** The watch-list name of a person (entry with that jid or phone), '' if none */
+  watchNameOf(jid) {
+    for (const e of this.watch.entries) {
+      if (e.jid && bareJid(e.jid) === jid) return e.name;
+      if (e.phone && `${String(e.phone).replace(/\D/g, '')}@s.whatsapp.net` === jid) return e.name;
+    }
+    return '';
+  }
+
+  /**
+   * Phone-number jid for a lid. WhatsApp now addresses people by lid; the lid -> number mapping
+   * comes from events (kept in memory) or from Baileys' own store, which survives restarts.
+   */
+  async pnOf(jid) {
+    const lid = jid && bareJid(jid);
+    if (!lid?.endsWith('@lid')) return '';
+    if (this.lidPn[lid]) return this.lidPn[lid];
+    try {
+      const pn = await this.sock?.signalRepository?.lidMapping?.getPNForLID?.(lid);
+      if (pn) {
+        const p = bareJid(pn);
+        Object.assign(this.lidPn, { [lid]: p, [p]: lid });
+        return p;
+      }
+    } catch {
+      /* not known */
+    }
+    return '';
   }
 
   /** Store a message from one of the watched chats in the inbox (scanned hourly) */
@@ -321,7 +371,10 @@ export class WhatsApp {
         return;
       }
     }
-    const jids = [jid, m.key.remoteJidAlt, this.lidPn[jid]].filter(Boolean);
+    const jids = [jid, m.key.remoteJidAlt, isGroup ? '' : await this.pnOf(jid)].filter(Boolean);
+    const from = isGroup ? m.key.participant : jid;
+    const fromAlt = isGroup ? m.key.participantAlt || (await this.pnOf(from)) : m.key.remoteJidAlt || this.lidPn[bareJid(jid)];
+    if (m.pushName && !m.key.fromMe) for (const j of [from, fromAlt]) if (j) this.pushNames[bareJid(j)] = m.pushName;
     const name = isGroup ? this.subjects[jid] : jids.map((j) => this.nameOf(j)).find(Boolean);
     const key = this.watch.match({ jids, name });
     if (!key) return;
@@ -334,8 +387,8 @@ export class WhatsApp {
     if (!m.key.fromMe) {
       if (!isGroup) sender = key;
       else {
-        const p = m.key.participantAlt || m.key.participant;
-        sender = this.nameOf(m.key.participant) || this.nameOf(m.key.participantAlt) || m.pushName || (p ? p.split('@')[0] : 'משתתף');
+        const p = fromAlt || from;
+        sender = this.nameOf(from) || this.nameOf(fromAlt) || m.pushName || (p ? `+${bareJid(p).split('@')[0]}` : 'משתתף');
       }
     }
     if (this.inbox.has(key, m.key.id)) return;

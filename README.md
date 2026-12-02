@@ -37,7 +37,7 @@
 כדי שמשפחה וחברים יחברו את היומן בלחיצה, בלי ליצור כל אחד פרויקט ב-Google Cloud, ההתקנה כוללת חיבור OAuth אחד משותף:
 1. יוצרים OAuth client מסוג Desktop app, כמו בסעיף "חיבור Google Calendar" למטה (כולל **In production**: במצב Testing ההרשאה פגה כל 7 ימים).
 2. ב-GitHub: **Settings → Secrets and variables → Actions → New repository secret**, בשם `GOOGLE_OAUTH_CLIENT_JSON`, ומדביקים את כל תוכן קובץ ה-JSON.
-3. מפרסמים גרסה: `git tag v2.3.1 && git push --tags`. ה-workflow בונה את ההתקנה, מצרף את החיבור המשותף ומפרסם ב-Releases גם אותה וגם את `WA-Claude-Planner.zip` (למי שמתקין מ-zip, ול-`update.bat`).
+3. מפרסמים גרסה: `git tag v2.3.2 && git push --tags`. ה-workflow בונה את ההתקנה, מצרף את החיבור המשותף ומפרסם ב-Releases גם אותה וגם את `WA-Claude-Planner.zip` (למי שמתקין מ-zip, ול-`update.bat`).
 
 מגבלות: בלי אימות של Google אפשר עד 100 משתמשים, וכל אחד יראה פעם אחת את האזהרה "Google hasn't verified this app". ב-Desktop app ה-client secret לא באמת סודי (כך Google מגדירה אפליקציות מותקנות), כי הוא נמצא בתוך ההתקנה. ההרשאה עצמה ניתנת רק בדפדפן של כל משתמש, לחשבון שלו. בלי ה-secret, האשף מבקש מכל משתמש להעלות OAuth client משלו.
 
