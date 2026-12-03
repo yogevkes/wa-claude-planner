@@ -398,6 +398,55 @@ test('names without an address book (new install / re-link): watch-list name, li
   assert.equal(wa.nameOf('r1@lid'), 'רוני ❤️');
 });
 
+test('contacts: a number is not a name, history sync only fills gaps, pushNames show as ~name', () => {
+  const { wa } = fakeWa([]);
+  wa.contacts = {};
+  wa.pushNames = {};
+  // history-sync chat list: unsaved numbers come with the number as their "name"
+  wa.addContacts([{ id: '972501111111@s.whatsapp.net', name: '+972 50-111-1111' }, { id: '972502222222@s.whatsapp.net', name: 'דנה' }], { weak: true });
+  assert.deepEqual(wa.contacts, { '972502222222@s.whatsapp.net': 'דנה' });
+  // the address book (app state) wins over a history-sync name...
+  wa.addContacts([{ id: '972502222222@s.whatsapp.net', name: 'דנה כהן', lid: 'd@lid' }]);
+  assert.equal(wa.contacts['972502222222@s.whatsapp.net'], 'דנה כהן');
+  assert.equal(wa.contacts['d@lid'], 'דנה כהן');
+  // ...and a later history-sync name doesn't overwrite it
+  wa.addContacts([{ id: '972502222222@s.whatsapp.net', name: 'דנה' }], { weak: true });
+  assert.equal(wa.contacts['972502222222@s.whatsapp.net'], 'דנה כהן');
+  // numbers saved as names by an older version are dropped
+  wa.contacts['972509999999@s.whatsapp.net'] = '972509999999';
+  wa.addContacts([]);
+  assert.equal(wa.contacts['972509999999@s.whatsapp.net'], undefined);
+  // pushName (notify): fallback name, listed in the picker as "~name"
+  wa.addContacts([{ id: '972501111111@s.whatsapp.net', notify: 'יוסי' }]);
+  assert.equal(wa.nameOf('972501111111@s.whatsapp.net'), 'יוסי');
+  const list = wa.listChats({ type: 'contact' });
+  assert.deepEqual(list.map((c) => c.name).sort(), ['~יוסי', 'דנה כהן'].sort());
+  assert.equal(list.find((c) => c.name === '~יוסי').phone, '972501111111');
+  assert.deepEqual(wa.listChats({ q: 'יוס' }).map((c) => c.name), ['~יוסי']);
+  assert.equal(wa.contactCount(), 1); // dana counted once (pn + lid)
+});
+
+test('refreshContacts: asks WhatsApp for a full snapshot of the contact collections', async () => {
+  const { wa } = fakeWa([]);
+  wa.contacts = {};
+  const calls = [];
+  wa.open = true;
+  wa.auth = { keys: { set: async (x) => calls.push(['set', x]) } };
+  wa.sock = {
+    resyncAppState: async (names, initial) => {
+      calls.push(['resync', names, initial]);
+      wa.addContacts([{ id: '972502222222@s.whatsapp.net', name: 'דנה' }]);
+    },
+  };
+  const r = await wa.refreshContacts();
+  assert.deepEqual(r, { before: 0, after: 1 });
+  assert.deepEqual(calls[0], ['set', { 'app-state-sync-version': { critical_unblock_low: null, regular_high: null } }]);
+  assert.deepEqual(calls[1], ['resync', ['critical_unblock_low', 'regular_high'], true]);
+  assert.ok(wa.state.d.contactsSyncedAt);
+  wa.open = false;
+  await assert.rejects(() => wa.refreshContacts(), /not connected/);
+});
+
 test('inbox: messages before first run are context only; markScanned advances', () => {
   const inbox = new Inbox(path.join(tmp, `inbox-${Math.random()}.json`));
   inbox.add('אמא', 'a@lid', { id: 'o', ts: inbox.data.initTs - 3600, fromMe: false, sender: 'אמא', text: 'ישן' });

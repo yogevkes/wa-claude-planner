@@ -69,6 +69,8 @@ export function createServer(planner, { port = 3777, exit = (code) => process.ex
       await planner.wa.relink();
       return { ok: true };
     },
+    // names missing in the chat picker: fetch the address book from the phone again
+    'POST /api/whatsapp/refresh-contacts': async () => planner.wa.refreshContacts(),
     'GET /api/chats': async (_b, url) => {
       if (url.searchParams.get('refresh') === '1') await planner.wa?.refreshGroups().catch(() => {});
       return { chats: planner.wa ? planner.wa.listChats({ q: url.searchParams.get('q') || '', type: url.searchParams.get('type') || 'all' }) : [] };
