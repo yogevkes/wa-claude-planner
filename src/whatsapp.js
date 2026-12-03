@@ -16,6 +16,10 @@ import { makeWatchMatcher, normName } from './names.js';
 
 /** "972501234567:12@s.whatsapp.net" -> "972501234567@s.whatsapp.net" (drop the device part) */
 const bareJid = (j) => String(j || '').replace(/:\d+@/, '@');
+/** A "name" that is only a phone number (what WhatsApp shows for a chat with an unsaved number) */
+const looksLikeNumber = (n) => /^[\d\s+()\-.\u200e\u200f\u202a-\u202e]+$/.test(String(n || ''));
+/** The app-state collections that hold the address book (contact actions) */
+const CONTACT_COLLECTIONS = ['critical_unblock_low', 'regular_high'];
 
 const toNum = (ts) => Number(ts?.toNumber ? ts.toNumber() : ts || 0);
 const MAX_MEDIA_BYTES = 15 * 1024 * 1024;
@@ -68,6 +72,12 @@ export class WhatsApp {
     this.lidPn = {}; // lid -> pn and pn -> lid
     this.contacts = {}; // jid (pn or lid) -> saved address-book name
     this.pushNames = {}; // jid -> the name people chose for themselves in WhatsApp (fallback)
+    this.pushNamesFile = path.join(path.dirname(paths.contacts), 'push-names.json');
+    try {
+      this.pushNames = JSON.parse(fs.readFileSync(this.pushNamesFile, 'utf8'));
+    } catch {
+      /* first run */
+    }
     try {
       this.contacts = JSON.parse(fs.readFileSync(paths.contacts, 'utf8'));
     } catch {
@@ -93,6 +103,7 @@ export class WhatsApp {
     const gen = ++this.gen;
     this.setStatus('connecting');
     const { state: auth, saveCreds } = await useMultiFileAuthState(paths.waAuth);
+    this.auth = auth;
     let version;
     try {
       ({ version } = await fetchLatestBaileysVersion());
@@ -131,9 +142,16 @@ export class WhatsApp {
         this.qr = null;
         this.me = sock.user ? { id: sock.user.id, name: sock.user.name || sock.user.verifiedName || '' } : null;
         this.setStatus('open');
-        this.log.info({ contacts: Object.keys(this.contacts).length }, 'WhatsApp connected');
+        this.log.info({ contacts: this.contactCount() }, 'WhatsApp connected');
         if (listGroups) return this.printGroups();
         await this.resolveGroup();
+        // Once per link: fetch the whole address book again. WhatsApp sends it only in the first
+        // sync after linking, and that sync can come in partial (names missing, numbers only).
+        if (!this.state.d.contactsSyncedAt) {
+          setTimeout(() => {
+            if (gen === this.gen && this.open && !this.state.d.contactsSyncedAt) this.refreshContacts().catch(() => {});
+          }, 30000).unref?.();
+        }
         this.waiters.splice(0).forEach((w) => w());
       }
       if (u.connection === 'close') {
@@ -161,6 +179,7 @@ export class WhatsApp {
       }
     });
 
+    // address book (app-state contact actions): the real saved names
     sock.ev.on('contacts.upsert', (cs) => this.addContacts(cs));
     sock.ev.on('contacts.update', (cs) => this.addContacts(cs));
     sock.ev.on('lid-mapping.update', ({ lid, pn }) => {
@@ -169,7 +188,8 @@ export class WhatsApp {
     sock.ev.on('groups.upsert', (gs) => gs.forEach((g) => g.subject && (this.subjects[g.id] = g.subject)));
     sock.ev.on('groups.update', (gs) => gs.forEach((g) => g.subject && (this.subjects[g.id] = g.subject)));
     sock.ev.on('messaging-history.set', ({ contacts, messages }) => {
-      this.addContacts(contacts || []);
+      // chat list of the history sync: a saved name or just the number - fills gaps only
+      this.addContacts(contacts || [], { weak: true });
       // recent history of watched chats is stored as context (older than first run = not "new")
       for (const m of messages || []) this.handleWatched(m).catch(() => {});
     });
@@ -258,6 +278,17 @@ export class WhatsApp {
         const pn = c.jid.endsWith('@s.whatsapp.net') ? c.jid : this.lidPn[c.jid];
         out.push({ ...c, type: 'contact', phone: pn ? pn.split('@')[0].split(':')[0] : undefined });
       }
+      // not saved in the phone, but we know the name they chose in WhatsApp: "~name", like WhatsApp shows it
+      const listed = new Set(out.flatMap((c) => [c.jid, this.lidPn[c.jid]]).filter(Boolean));
+      const seen = new Set();
+      for (const [jid, name] of Object.entries(this.pushNames)) {
+        if (!jid.endsWith('@s.whatsapp.net') && !jid.endsWith('@lid')) continue;
+        const pn = jid.endsWith('@s.whatsapp.net') ? jid : this.lidPn[jid];
+        const person = pn || jid;
+        if (listed.has(jid) || (pn && listed.has(pn)) || this.contacts[jid] || (pn && this.contacts[pn]) || seen.has(person)) continue;
+        seen.add(person);
+        out.push({ jid: person, name: `~${name}`, type: 'contact', phone: pn ? pn.split('@')[0] : undefined });
+      }
     }
     const hits = out.filter(
       (c) => !needle || normName(c.name).toLowerCase().includes(needle) || (qDigits.length >= 3 && (c.phone || '').includes(qDigits)),
@@ -290,22 +321,83 @@ export class WhatsApp {
     process.exit(0);
   }
 
-  addContacts(cs) {
+  /**
+   * @param {object[]} cs Baileys contacts ({id, lid?, phoneNumber?, name?, notify?})
+   * @param {{weak?: boolean}} o weak: from the history-sync chat list - only fills names we don't have
+   */
+  addContacts(cs, { weak = false } = {}) {
     let changed = false;
-    for (const c of cs) {
-      if (!c?.name) continue;
-      for (const j of [c.id, c.lid, c.phoneNumber]) {
-        if (j && this.contacts[j] !== c.name) {
+    let pushChanged = false;
+    for (const c of cs || []) {
+      if (!c) continue;
+      const ids = [c.id, c.lid, c.phoneNumber].filter(Boolean).map(bareJid);
+      const id = bareJid(c.id);
+      const pn = c.phoneNumber ? bareJid(c.phoneNumber) : id.endsWith('@s.whatsapp.net') ? id : '';
+      const lid = c.lid ? bareJid(c.lid) : id.endsWith('@lid') ? id : '';
+      if (pn && lid) Object.assign(this.lidPn, { [lid]: pn, [pn]: lid });
+      // the name people chose for themselves (WhatsApp shows it as "~name" for unsaved numbers)
+      if (c.notify && !looksLikeNumber(c.notify)) {
+        for (const j of ids) {
+          if (this.pushNames[j] !== c.notify) {
+            this.pushNames[j] = c.notify;
+            pushChanged = true;
+          }
+        }
+      }
+      // a "name" that is only the number is no name: keep looking for the saved one
+      if (!c.name || looksLikeNumber(c.name)) continue;
+      for (const j of ids) {
+        if (weak && this.contacts[j] && !looksLikeNumber(this.contacts[j])) continue;
+        if (this.contacts[j] !== c.name) {
           this.contacts[j] = c.name;
           changed = true;
         }
       }
-      if (c.lid && c.phoneNumber) Object.assign(this.lidPn, { [c.lid]: c.phoneNumber, [c.phoneNumber]: c.lid });
+    }
+    // numbers stored as names by older versions
+    for (const [j, n] of Object.entries(this.contacts)) {
+      if (looksLikeNumber(n)) {
+        delete this.contacts[j];
+        changed = true;
+      }
     }
     if (changed) {
       clearTimeout(this.contactsTimer);
       this.contactsTimer = setTimeout(() => fs.writeFileSync(paths.contacts, JSON.stringify(this.contacts, null, 1)), 3000);
     }
+    if (pushChanged) {
+      clearTimeout(this.pushNamesTimer);
+      this.pushNamesTimer = setTimeout(() => fs.writeFileSync(this.pushNamesFile, JSON.stringify(this.pushNames, null, 1)), 3000);
+    }
+  }
+
+  /** People with a saved name (one per person, pn and lid counted once) */
+  contactCount() {
+    return new Set(Object.entries(this.contacts).filter(([j]) => j.endsWith('@s.whatsapp.net') || j.endsWith('@lid')).map(([j]) => this.lidPn[j] && j.endsWith('@lid') ? this.lidPn[j] : j)).size;
+  }
+
+  /**
+   * Fetch the whole address book from the phone again (an app-state snapshot of the contact
+   * collections), e.g. when the first sync after linking came in partial.
+   * @returns {Promise<{before: number, after: number}>}
+   */
+  async refreshContacts() {
+    if (!this.sock || !this.open || !this.auth) throw new Error('WhatsApp is not connected');
+    const before = this.contactCount();
+    // version 0 = ask for a full snapshot instead of the changes since the last sync
+    await (this.sock.authState?.keys || this.auth.keys).set({ 'app-state-sync-version': Object.fromEntries(CONTACT_COLLECTIONS.map((n) => [n, null])) });
+    try {
+      await this.sock.resyncAppState(CONTACT_COLLECTIONS, true);
+    } catch (e) {
+      this.log.warn({ err: e }, 'refreshing contacts failed');
+      throw new Error(`WhatsApp did not send the contacts (${e.message})`);
+    }
+    await new Promise((r) => setTimeout(r, 1500)); // buffered contact events land
+    const after = this.contactCount();
+    this.state.d.contactsSyncedAt = new Date().toISOString();
+    this.state.save();
+    this.log.info({ before, after }, 'contacts refreshed from the phone');
+    return { before, after };
   }
 
   /**

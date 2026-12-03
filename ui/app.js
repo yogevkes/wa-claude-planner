@@ -327,6 +327,19 @@ function watchSection() {
       },
     }),
     chips,
+    h('p', { class: 'small muted' },
+      'חסרים שמות, או שאנשי קשר מופיעים רק כמספר? ',
+      h('button', {
+        class: 'btn ghost btn-sm', type: 'button',
+        onclick: async (ev) => {
+          ev.target.disabled = true;
+          ev.target.textContent = 'מרענן… (עד דקה)';
+          const r = await act(() => api.post('/api/whatsapp/refresh-contacts'));
+          ev.target.disabled = false;
+          ev.target.textContent = 'רענון אנשי הקשר מהטלפון';
+          if (r) toast(`אנשי הקשר רועננו: ${r.after} עם שם${r.after > r.before ? ` (+${r.after - r.before})` : ''}`);
+        },
+      }, 'רענון אנשי הקשר מהטלפון')),
   );
   drawChips();
   return box;
