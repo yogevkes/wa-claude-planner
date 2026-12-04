@@ -12,12 +12,10 @@ import makeWASocket, {
   generateMessageID,
 } from 'baileys';
 import { paths } from './config.js';
-import { makeWatchMatcher, normName } from './names.js';
+import { makeWatchMatcher, normName, looksLikeNumber } from './names.js';
 
 /** "972501234567:12@s.whatsapp.net" -> "972501234567@s.whatsapp.net" (drop the device part) */
 const bareJid = (j) => String(j || '').replace(/:\d+@/, '@');
-/** A "name" that is only a phone number (what WhatsApp shows for a chat with an unsaved number) */
-const looksLikeNumber = (n) => /^[\d\s+()\-.\u200e\u200f\u202a-\u202e]+$/.test(String(n || ''));
 /** The app-state collections that hold the address book (contact actions) */
 const CONTACT_COLLECTIONS = ['critical_unblock_low', 'regular_high'];
 
@@ -59,10 +57,11 @@ export class WhatsApp {
    * @param {object} o
    * @param {(status: string) => void} [o.onStatus]  'connecting' | 'qr' | 'open' | 'closed' | 'logged_out'
    * @param {() => Promise<boolean>} [o.onReplaced]  another connection replaced ours: resolve false to stay disconnected
+   * @param {() => void} [o.onContacts]  contact names changed (address book / pushNames)
    * @param {() => void} [o.onLoggedOut]  if set, called instead of exiting the process (the app re-links from the UI)
    */
-  constructor({ cfg, state, log, onMessage, inbox, onStatus, onLoggedOut, onReplaced }) {
-    Object.assign(this, { cfg, state, log, onMessage, inbox, onStatus, onLoggedOut, onReplaced });
+  constructor({ cfg, state, log, onMessage, inbox, onStatus, onLoggedOut, onReplaced, onContacts }) {
+    Object.assign(this, { cfg, state, log, onMessage, inbox, onStatus, onLoggedOut, onReplaced, onContacts });
     this.status = 'connecting';
     this.qr = null; // latest QR string while waiting to be linked
     this.me = null; // { id, name } of the linked account
@@ -365,6 +364,7 @@ export class WhatsApp {
       clearTimeout(this.contactsTimer);
       this.contactsTimer = setTimeout(() => fs.writeFileSync(paths.contacts, JSON.stringify(this.contacts, null, 1)), 3000);
     }
+    if (changed || pushChanged) this.onContacts?.();
     if (pushChanged) {
       clearTimeout(this.pushNamesTimer);
       this.pushNamesTimer = setTimeout(() => fs.writeFileSync(this.pushNamesFile, JSON.stringify(this.pushNames, null, 1)), 3000);
@@ -420,9 +420,20 @@ export class WhatsApp {
     return '';
   }
 
+  /** A real name for a person from WhatsApp itself (address book, then pushName), '' if none */
+  knownName(jid) {
+    if (!jid) return '';
+    const bare = bareJid(jid);
+    const alt = this.lidPn[bare];
+    for (const j of [bare, alt]) if (j && this.contacts[j]) return this.contacts[j];
+    for (const j of [bare, alt]) if (j && this.pushNames[j]) return this.pushNames[j];
+    return '';
+  }
+
   /** The watch-list name of a person (entry with that jid or phone), '' if none */
   watchNameOf(jid) {
     for (const e of this.watch.entries) {
+      if (looksLikeNumber(e.name)) continue;
       if (e.jid && bareJid(e.jid) === jid) return e.name;
       if (e.phone && `${String(e.phone).replace(/\D/g, '')}@s.whatsapp.net` === jid) return e.name;
     }

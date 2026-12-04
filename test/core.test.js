@@ -424,6 +424,15 @@ test('contacts: a number is not a name, history sync only fills gaps, pushNames 
   assert.equal(list.find((c) => c.name === '~יוסי').phone, '972501111111');
   assert.deepEqual(wa.listChats({ q: 'יוס' }).map((c) => c.name), ['~יוסי']);
   assert.equal(wa.contactCount(), 1); // dana counted once (pn + lid)
+  assert.equal(wa.knownName('d@lid'), 'דנה כהן');
+  // a watch entry named with a number is not used as a name
+  wa.watch = makeWatchMatcher([{ name: '+972 50-777-7777', jid: '972507777777@s.whatsapp.net' }]);
+  assert.equal(wa.nameOf('972507777777@s.whatsapp.net'), '');
+  let fired = 0;
+  wa.onContacts = () => fired++;
+  wa.addContacts([{ id: '972507777777@s.whatsapp.net', notify: 'רוני' }]);
+  assert.equal(fired, 1);
+  assert.equal(wa.nameOf('972507777777@s.whatsapp.net'), 'רוני');
 });
 
 test('refreshContacts: asks WhatsApp for a full snapshot of the contact collections', async () => {

@@ -203,6 +203,34 @@ test('messages wait while Google is not connected or paused, then go through', a
   await planner.stop();
 });
 
+test('a watched person saved as a number is renamed once WhatsApp knows the name; renaming keeps the chat history', async () => {
+  const { planner, cfg } = makePlanner();
+  await planner.start();
+  try {
+    const jid = '972501111187@s.whatsapp.net';
+    planner.updateConfig({ watchChats: [{ name: '+972 50-111-1187', jid, phone: '972501111187' }, { name: 'יולי', jid: '972502222222@s.whatsapp.net' }] });
+    const chats = planner.inbox.data.chats;
+    chats['+972 50-111-1187'].messages.push({ id: 'm1', text: 'תבדוק תוקף', ts: 1 });
+    chats['+972 50-111-1187'].lastScannedTs = 5;
+    // nothing known yet: stays as is
+    planner.wa.knownName = () => '';
+    assert.equal(planner.nameWatchedNumbers(), 0);
+    // WhatsApp now knows her (address book or her own WhatsApp name)
+    planner.wa.knownName = (j) => (j === jid ? 'רוני' : '');
+    assert.equal(planner.nameWatchedNumbers(), 1);
+    assert.deepEqual(cfg.watchChats.map((e) => e.name), ['רוני', 'יולי']);
+    assert.equal(chats['+972 50-111-1187'], undefined);
+    assert.equal(chats['רוני'].messages[0].id, 'm1');
+    assert.equal(chats['רוני'].lastScannedTs, 5);
+    // renamed by hand on the settings page (same jid): history moves along too
+    planner.updateConfig({ watchChats: [{ name: 'אשתי', jid, phone: '972501111187' }, { name: 'יולי', jid: '972502222222@s.whatsapp.net' }] });
+    assert.equal(chats['אשתי'].messages[0].id, 'm1');
+    assert.equal(planner.nameWatchedNumbers(), 0); // a real name is never replaced
+  } finally {
+    await planner.stop();
+  }
+});
+
 test('Claude check classifies the usual failures', async () => {
   assert.equal(classifyClaudeError('Claude CLI exited 1. stderr: The system cannot find the path specified.'), 'not_installed');
   assert.equal(classifyClaudeError("'claude' is not recognized as an internal or external command"), 'not_installed');

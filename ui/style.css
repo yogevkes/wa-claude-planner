@@ -556,6 +556,17 @@ main { max-width: 880px; margin-inline: auto; padding: var(--sp-5) var(--sp-4) 9
   line-height: 1;
 }
 .chip button:hover { background: var(--surface); color: var(--bad); }
+.chip button.chip-name {
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline dotted color-mix(in srgb, var(--ink) 35%, transparent);
+  text-underline-offset: 3px;
+}
+.chip button.chip-name:hover { background: transparent; color: var(--accent); }
 
 /* ---------------- misc content ---------------- */
 pre.log {
