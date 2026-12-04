@@ -307,7 +307,15 @@ function watchSection() {
     chips.replaceChildren(
       ...(list().length
         ? list().map((e) =>
-            h('span', { class: 'chip' }, nameOf(e), h('button', { type: 'button', title: 'הסרה', 'aria-label': `הסרת ${nameOf(e)}`, onclick: () => save(list().filter((x) => x !== e), 'הוסר מהמעקב') }, '✕')),
+            h('span', { class: 'chip' },
+              // click the name to rename (e.g. someone saved only as a number)
+              h('button', { type: 'button', class: 'chip-name', title: 'שינוי השם', onclick: () => {
+                const name = prompt('השם שיוצג לשיחה הזאת (גם בדיווחים של הבוט):', nameOf(e));
+                if (!name || !name.trim() || name.trim() === nameOf(e)) return;
+                const renamed = typeof e === 'string' ? name.trim() : { ...e, name: name.trim() };
+                return save(list().map((x) => (x === e ? renamed : x)), `השם שונה ל-"${name.trim()}"`);
+              } }, nameOf(e)),
+              h('button', { type: 'button', title: 'הסרה', 'aria-label': `הסרת ${nameOf(e)}`, onclick: () => save(list().filter((x) => x !== e), 'הוסר מהמעקב') }, '✕')),
           )
         : [h('span', { class: 'muted small' }, 'עוד לא נבחרו שיחות.')]),
     );

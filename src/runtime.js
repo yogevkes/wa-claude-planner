@@ -15,7 +15,7 @@ import { askClaude, runClaudeCli, resolveClaudePath } from './claude.js';
 import { Processor } from './processor.js';
 import { WhatsApp } from './whatsapp.js';
 import { Inbox } from './inbox.js';
-import { makeWatchMatcher } from './names.js';
+import { makeWatchMatcher, looksLikeNumber } from './names.js';
 import { localHour } from './time.js';
 import { startGoogleAuth } from './googleAuth.js';
 import { placeIdentity, phoneOf, OwnerLease, Ownership, takeoverMessage } from './owner.js';
@@ -101,11 +101,19 @@ export class Planner extends EventEmitter {
       inbox: this.inbox,
       onMessage: (m) => this.onWhatsAppMessage(m),
       onStatus: (s) => {
-        if (s === 'open') this.syncOwner();
+        if (s === 'open') {
+          this.syncOwner();
+          setTimeout(() => this.nameWatchedNumbers(), 3000).unref?.();
+        }
         this.emit('change', { whatsapp: s });
       },
       onLoggedOut: () => this.wa.relink().catch((e) => this.log.error({ err: e }, 'relink failed')),
       onReplaced: () => this.owner.check({ force: true }),
+      onContacts: () => {
+        clearTimeout(this.watchNamesTimer);
+        this.watchNamesTimer = setTimeout(() => this.nameWatchedNumbers(), 5000);
+        this.watchNamesTimer.unref?.();
+      },
     });
     const by = this.owner.retired;
     // retired here earlier: don't connect to WhatsApp (that would kick the place that runs the bot now)
@@ -342,6 +350,30 @@ export class Planner extends EventEmitter {
 
   // ---------------- config ----------------
   /** Validate + save a config patch from the UI and apply it without restarting */
+  /**
+   * A watched person saved under their number (picked before WhatsApp sent their name): rename
+   * them once WhatsApp knows a real name (address book or the name they chose in WhatsApp).
+   * @returns {number} how many were renamed
+   */
+  nameWatchedNumbers() {
+    if (!this.wa) return 0;
+    let renamed = 0;
+    const next = (this.cfg.watchChats || []).map((e) => {
+      if (typeof e !== 'object' || !looksLikeNumber(e.name)) return e;
+      const digits = String(e.phone || '').replace(/\D/g, '') || (e.jid?.endsWith('@s.whatsapp.net') ? e.jid.split('@')[0].split(':')[0] : '');
+      const name = (e.jid && this.wa.knownName(e.jid)) || (digits && this.wa.knownName(`${digits}@s.whatsapp.net`));
+      if (!name) return e;
+      renamed++;
+      return { ...e, name };
+    });
+    if (renamed) {
+      this.updateConfig({ watchChats: next });
+      this.log.info({ renamed }, 'watched chats renamed from their number to their name');
+      this.emit('change', { config: true });
+    }
+    return renamed;
+  }
+
   updateConfig(patch) {
     const clean = {};
     for (const [k, v] of Object.entries(patch || {})) {
@@ -378,8 +410,17 @@ export class Planner extends EventEmitter {
       this.wa.watch = makeWatchMatcher(this.cfg.watchChats);
       // Newly watched chats start "now": older messages are context, not news
       const now = Math.floor(Date.now() / 1000);
+      const chats = this.inbox.data.chats;
       for (const e of this.wa.watch.entries) {
-        if (!before.entries.some((b) => b.name === e.name)) this.inbox.chat(e.name).lastScannedTs = now;
+        if (before.entries.some((b) => b.name === e.name)) continue;
+        // the same chat under a new name (renamed): keep its messages and scan position
+        const old = e.jid && before.entries.find((b) => b.jid === e.jid && b.name !== e.name);
+        if (old && chats[old.name] && !this.wa.watch.entries.some((x) => x.name === old.name)) {
+          chats[e.name] = { ...chats[old.name], name: e.name };
+          delete chats[old.name];
+          continue;
+        }
+        this.inbox.chat(e.name).lastScannedTs = now;
       }
       this.inbox.save();
     }

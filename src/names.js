@@ -1,4 +1,9 @@
 /** Normalize chat/contact names so small differences (spaces, Hebrew quote marks) still match */
+/** A "name" that is only a phone number (what WhatsApp shows for a chat with an unsaved number) */
+export function looksLikeNumber(n) {
+  return /^[\d\s+()\-.\u200e\u200f\u202a-\u202e]+$/.test(String(n || ''));
+}
+
 export function normName(s) {
   return String(s || '')
     .normalize('NFC')
